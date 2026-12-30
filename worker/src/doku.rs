@@ -77,22 +77,26 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     headers.set("request-id",&request_id)?;
     headers.set("request-timestamp",&ts)?;
     headers.set("signature",&signature(&c.client,&request_id,"Request-Timestamp",&ts,TARGET,body.as_bytes(),&c.key))?;
+    // The pinned Workers compatibility date supports manual redirect handling.
+    // Do not follow any redirect carrying signed checkout headers; only HTTP 200 is accepted below.
     let mut init = RequestInit::new();
-    init.with_method(Method::Post).with_headers(headers).with_body(Some(s(&body))).with_redirect(RequestRedirect::Error);
+    init.with_method(Method::Post).with_headers(headers).with_body(Some(s(&body))).with_redirect(RequestRedirect::Manual);
     let mut response = match Fetch::Request(Request::new_with_init(API,&init)?).send().await {
-        Ok(r) => r, Err(_) => return err(502,"Status pengajuan DOKU belum diketahui; hubungi pengelola.")
+        Ok(r) => r, Err(_) => { console_warn!("doku.checkout_stage=transport"); return err(502,"Status pengajuan DOKU belum diketahui; hubungi pengelola."); }
     };
     let status = response.status_code();
     let (cid,rid,rts,sig) = (header(response.headers(),"client-id"),header(response.headers(),"request-id"),header(response.headers(),"response-timestamp"),header(response.headers(),"signature"));
     let bytes = response.bytes().await?;
     if status != 200 || cid != c.client || rid != request_id || rts.is_empty() ||
         !constant_eq(sig.as_bytes(),signature(&cid,&rid,"Response-Timestamp",&rts,TARGET,&bytes,&c.key).as_bytes()) {
+        console_warn!("doku.checkout_stage=response_verification http_status={}", status);
         return err(502,"Respons DOKU belum dapat diverifikasi. Hubungi pengelola.");
     }
     let data: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let response = &data["response"];
     let url = response["payment"]["url"].as_str().unwrap_or("");
     if !safe_payment_url(url) || response["order"]["invoice_number"].as_str() != Some(invoice.as_str()) || amount(&response["order"]["amount"]) != Some(total) {
+        console_warn!("doku.checkout_stage=checkout_fields");
         return err(502,"Rincian pembayaran DOKU tidak sesuai. Hubungi pengelola.");
     }
     // A concurrent SUCCESS event must never be overwritten by pending.
