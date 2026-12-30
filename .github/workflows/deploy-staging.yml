@@ -1,0 +1,71 @@
+name: Deploy RyneInvite staging
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Verify RyneInvite"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ryneinvite-staging
+  cancel-in-progress: false
+jobs:
+  deploy:
+    # Never deploy unreviewed PR code with deployment credentials.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Avoid a stale deployment
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: npm install -g yarn@1.22.22
+      - run: yarn install --frozen-lockfile --non-interactive && yarn tsc --noEmit && yarn build
+        working-directory: frontend
+      - run: npm ci
+        working-directory: worker
+      - run: cargo install worker-build --locked
+      - name: Build and verify package without deploying
+        run: npx --no-install wrangler deploy --config wrangler.staging.toml --dry-run --outdir /tmp/ryne-staging-check
+        working-directory: worker
+      - name: Apply staging migrations and deploy
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "3723b0774744ad704a7aa73e5560ccbd"
+          RUNTIME_SIGNING_KEY: ${{ secrets.RYNE_STAGING_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Configure the staging CLOUDFLARE_API_TOKEN secret."; exit 1; }
+          [[ "$RUNTIME_SIGNING_KEY" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "Configure RYNE_STAGING_SIGNING_KEY as 64 random hex characters."; exit 1; }
+          umask 077
+          secrets_file=$(mktemp)
+          trap 'rm -f "$secrets_file"' EXIT
+          python3 -c 'import os,json; print(json.dumps({"RUNTIME_SIGNING_KEY":os.environ["RUNTIME_SIGNING_KEY"]}))' > "$secrets_file"
+          unset RUNTIME_SIGNING_KEY
+          npx --no-install wrangler d1 migrations apply DB --config wrangler.staging.toml --remote
+          npx --no-install wrangler deploy --config wrangler.staging.toml --secrets-file "$secrets_file"
+      - name: Check public staging endpoints
+        run: |
+          set -euo pipefail
+          base=https://ryneinvite-staging.ryneproject.workers.dev
+          curl --fail --silent --show-error --retry 5 --retry-all-errors "$base/api/health" | jq -e '.ok == true and .runtime == "rust-workers"'
+          curl --fail --silent --show-error "$base/api/public/config" | jq -e 'type == "object"'
+          curl --fail --silent --show-error "$base/" > /tmp/ryne-home.html
+          grep -q 'id="root"' /tmp/ryne-home.html
+          echo "Staging smoke checks passed at $base"

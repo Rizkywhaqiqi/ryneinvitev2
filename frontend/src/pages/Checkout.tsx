@@ -43,15 +43,15 @@ export default function Checkout() {
         {!order ? (
           <div className="mt-8 grid gap-4">
             <label><span className="label">Kode referral (opsional)</span><input className="field" value={referral} onChange={(e) => setReferral(e.target.value.toUpperCase())} data-testid="checkout-referral-input" /></label>
-            <button className="btn-primary" disabled={busy} onClick={create} data-testid="checkout-create-order">Buat Pesanan</button>
+            <button className="btn-primary" disabled={busy || !quote} onClick={create} data-testid="checkout-create-order">Buat Pesanan</button>
             <p className="text-xs text-stone">Harga dihitung ulang di server saat pesanan dibuat. Kuota harga peluncuran dicadangkan selama batas waktu pembayaran.</p>
           </div>
         ) : (
           <div className="mt-8 grid gap-4" data-testid="checkout-order-created">
             <p className="text-sm">Nomor invoice: <b data-testid="checkout-invoice">{order.invoice_number}</b> · Status: <b>Menunggu pembayaran</b></p>
             <button className="btn-ember" disabled={busy} onClick={pay} data-testid="checkout-pay-btn">Bayar dengan DOKU</button>
-            <p className="text-sm text-stone">Sambil menunggu pembayaran, Anda dapat mulai menyusun draf undangan. Publikasi aktif setelah pembayaran terverifikasi.</p>
-            <Link to={`/dashboard/buat${template ? `?template=${template}` : ""}`} className="btn-ghost" data-testid="checkout-start-draft">Mulai susun draf</Link>
+            <p className="text-sm text-stone">Sambil menunggu pembayaran, Anda dapat menyusun teks draf. Unggah media, tamu, dan publikasi aktif setelah pembayaran terverifikasi.</p>
+            <Link to={`/dashboard/buat?entitlement=${encodeURIComponent(order.entitlement_id)}${template ? `&template=${encodeURIComponent(template)}` : ""}`} className="btn-ghost" data-testid="checkout-start-draft">Mulai susun draf</Link>
           </div>
         )}
         {msg && <p className="mt-6 rounded-2xl bg-ember/10 p-4 text-sm text-ember" data-testid="checkout-message">{msg}</p>}

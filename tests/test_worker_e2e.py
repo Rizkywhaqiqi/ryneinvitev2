@@ -1,9 +1,11 @@
 """Executed acceptance checks against the local Rust Worker (wrangler dev). Run: python3 /app/tests/test_worker_e2e.py"""
-import concurrent.futures as cf, io, json, random, string, sys, zipfile
+import base64, pathlib, concurrent.futures as cf, io, json, os, random, string, sys, zipfile
 import httpx
 
 API = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8787"
-ADMIN = ("admin.test@ryneinvite.local", "RyneAdmin#2026")
+ADMIN = (os.environ["RYNE_TEST_ADMIN_EMAIL"], os.environ["RYNE_TEST_ADMIN_PASSWORD"])
+if not API.startswith(("http://localhost:", "http://127.0.0.1:")):
+    raise SystemExit("Run this destructive acceptance suite only on a disposable local database.")
 results = []
 
 
@@ -18,6 +20,7 @@ class S:
         r = self.c.post(path, json=body); self.csrf = r.json().get("csrf", ""); return r
     def req(self, m, path, **kw):
         h = kw.pop("headers", {}); h["x-csrf-token"] = self.csrf
+        if self.c.cookies: h["cookie"] = "; ".join(f"{k}={v}" for k,v in self.c.cookies.items())
         return self.c.request(m, path, headers=h, **kw)
 
 
@@ -29,7 +32,7 @@ check("admin login + role", admin.req("GET", "/api/auth/me").json()["user"]["rol
 cust = S(); email = f"c_{rnd()}@test.local"
 check("customer register", cust.auth("/api/auth/register", {"email": email, "password": "Rahasia123", "name": "Pelanggan Uji"}).status_code == 200)
 check("customer forbidden from admin API", cust.req("GET", "/api/admin/overview").status_code == 403)
-check("CSRF required on mutations", cust.c.post("/api/orders", json={"package_code": "essential"}).status_code == 403)
+check("CSRF required on mutations", cust.c.post("/api/orders", json={"package_code": "essential"},headers={"cookie":"; ".join(f"{k}={v}" for k,v in cust.c.cookies.items())}).status_code == 403)
 check("wrong password rejected", S().auth("/api/auth/login", {"email": email, "password": "salah1234"}).status_code == 401)
 
 cat = httpx.get(API + "/api/public/catalog").json()["items"]
@@ -60,6 +63,20 @@ data = d["invitation"]["data_json"]; data["headline"] = "Bima & Laras"
 check("save invitation data", cust.req("PUT", f"/api/invitations/{inv2['id']}", json={"title": "Uji Terbit", "data": data}).status_code == 200)
 other = S(); other.auth("/api/auth/register", {"email": f"o_{rnd()}@test.local", "password": "Rahasia123", "name": "Lain"})
 check("ownership enforced", other.req("GET", f"/api/invitations/{inv2['id']}").status_code == 404)
+# Fixture: synthetic 1x1 PNG, no personal media.
+png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1k0AAAAASUVORK5CYII=")
+check("unpaid cannot upload",cust.req("POST",f"/api/invitations/{inv['id']}/media",content=png).status_code==402)
+oversize = png + b"\0" * (1024 * 1024)
+check("photo limit rejects over 1 MiB",cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=oversize,headers={"content-type":"image/png"}).status_code==413)
+check("forged audio type cannot bypass photo limit",cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=oversize,headers={"content-type":"audio/mpeg"}).status_code==413)
+media = cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=png).json()
+media_url=media["url"]
+check("draft media not anonymous",httpx.get(API+media_url).status_code==404)
+check("draft media owner only",cust.req("GET",media_url).status_code==200 and other.req("GET",media_url).status_code==404)
+check("signed preview media works",httpx.get(API+media_url+"?pt="+d["preview_token"]).status_code==200)
+check("foreign media reference rejected",cust.req("PUT",f"/api/invitations/{inv['id']}",json={"data":{"cover":{"photo":media_url}}}).status_code==403)
+data["cover"]={"photo":media_url}; data["private_email"]="do-not-publish@example.test"
+check("save strips private keys",cust.req("PUT",f"/api/invitations/{inv2['id']}",json={"data":data}).status_code==200)
 pub = cust.req("POST", f"/api/invitations/{inv2['id']}/publish").json()
 check("paid/complimentary invitation publishes", pub.get("ok"), pub)
 slug = pub["slug"]
@@ -67,7 +84,10 @@ html = httpx.get(API + f"/api/render/inv/{slug}")
 csp = html.headers.get("content-security-policy", "")
 check("published snapshot renders customer data", "Bima &amp; Laras" in html.text or "Bima & Laras" in html.text)
 check("runtime CSP sandbox + no network", "sandbox allow-scripts" in csp and "connect-src 'none'" in csp)
-check("snapshot excludes private data", email not in html.text and "password" not in html.text)
+check("snapshot excludes private data", email not in html.text and "password" not in html.text and "do-not-publish" not in html.text)
+check("only referenced published media accessible",httpx.get(API+media_url).status_code==200)
+unused = cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=png).json()["url"]
+check("unreferenced upload remains private even for published invitation",httpx.get(API+unused).status_code==404)
 g = cust.req("POST", f"/api/invitations/{inv2['id']}/guests", json={"name": "Tamu Satu", "phone": "0812"}).json()
 check("guest token unguessable (96-bit)", len(g["token"]) == 24)
 pg = httpx.get(API + f"/api/public/inv/{slug}/guest?to={g['token']}").json()
@@ -80,9 +100,12 @@ check("wishes listed publicly without guest list", httpx.get(API + f"/api/public
 check("guest list not public", httpx.get(API + f"/api/invitations/{inv2['id']}/guests").status_code == 401)
 check("unpublish removes snapshot", cust.req("POST", f"/api/invitations/{inv2['id']}/unpublish").status_code == 200 and "tidak tersedia" in httpx.get(API + f"/api/render/inv/{slug}").text)
 
+check("unpublish revokes public media",httpx.get(API+media_url).status_code==404)
+check("unpublish revokes public wishes",httpx.get(API+f"/api/public/inv/{slug}/wishes").json()["items"]==[])
+
 def zip_bytes(files):
     b = io.BytesIO()
-    with zipfile.ZipFile(b, "w") as z:
+    with zipfile.ZipFile(b, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for n, c in files.items(): z.writestr(n, c)
     return b.getvalue()
 imp = lambda content: admin.req("POST", "/api/admin/templates/import", content=content, headers={"content-type": "application/zip"})
@@ -108,4 +131,7 @@ check("public remaining reflects reservations", httpx.get(API + "/api/public/con
 admin.req("PUT", "/api/admin/config", json={"promotion": {**promo, "quota": 100}})
 
 ok = sum(1 for r in results if r[1]); print(f"\n{ok}/{len(results)} passed")
-json.dump([{"test": n, "passed": p, "info": str(i)} for n, p, i in results], open("/app/test_reports/worker_e2e.json", "w"), indent=2)
+report=pathlib.Path(os.environ.get("RYNE_TEST_REPORT","test_reports/worker_e2e.json")); report.parent.mkdir(parents=True,exist_ok=True)
+report.write_text(json.dumps([{"test": n, "passed": p, "info": str(i)} for n, p, i in results],indent=2))
+raise SystemExit(0 if ok == len(results) else 1)
+

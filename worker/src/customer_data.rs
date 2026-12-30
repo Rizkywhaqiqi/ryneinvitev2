@@ -1,0 +1,105 @@
+use serde_json::{json, Value};
+use crate::util::*;
+use worker::*;
+
+// Only the public ryne.data@1 contract is exported. Unknown data is discarded,
+// malformed shapes are rejected; never forward arbitrary account/order fields.
+fn project(value: &Value, shape: &Value) -> std::result::Result<Value, &'static str> {
+    match shape {
+        Value::Object(fields) => {
+            let obj = value.as_object().ok_or("Struktur data undangan tidak valid")?;
+            let mut result = serde_json::Map::new();
+            for (k, template) in fields {
+                if let Some(v) = obj.get(k) {
+                    if !v.is_null() { result.insert(k.clone(), project(v, template)?); }
+                }
+            }
+            Ok(Value::Object(result))
+        }
+        Value::Array(items) => {
+            let arr = value.as_array().ok_or("Daftar data tidak valid")?;
+            if arr.len() > 100 { return Err("Daftar data terlalu panjang"); }
+            arr.iter().map(|v| project(v, &items[0])).collect::<std::result::Result<Vec<_>, _>>().map(Value::Array)
+        }
+        Value::String(_) => {
+            let v = value.as_str().ok_or("Teks tidak valid")?;
+            if v.chars().count() > 4000 { return Err("Teks terlalu panjang"); }
+            Ok(value.clone())
+        }
+        Value::Bool(_) if value.is_boolean() => Ok(value.clone()),
+        Value::Number(_) if value.as_i64().is_some() => Ok(value.clone()),
+        _ => Err("Jenis data tidak valid"),
+    }
+}
+
+pub fn public_data(value: &Value) -> std::result::Result<Value, &'static str> {
+    project(value, &json!({
+        "headline":"","quote":{"text":"","source":""},"cover":{"photo":""},
+        "hosts":[{"name":"","full_name":"","parents":"","age":"","photo":""}],
+        "events":[{"id":"","name":"","date":"","start":"","end":"","timezone":"","venue":{"name":"","address":"","map_url":""}}],
+        "rundown":[{"time":"","title":""}], "gallery":[{"src":"","caption":""}],
+        "story":[{"year":"","title":"","text":""}],
+        "dresscode":{"text":"","colors":[""]},
+        "gift":{"accounts":[{"bank":"","number":"","holder":""}],"address":""},
+        "rsvp":{"enabled":true,"max_pax":2},"wishes":{"enabled":true},"guestpass":{"enabled":false},
+        "music":{"src":"","title":""},
+        "sections":{"gallery":true,"story":true,"dresscode":true,"gift":true,"rsvp":true,"wishes":true,"music":true,"rundown":true}
+    }))
+}
+
+fn media_refs(data: &Value) -> Vec<(&str, &'static str)> {
+    let mut refs = Vec::new();
+    if let Some(v) = data["cover"]["photo"].as_str() { refs.push((v, "image")); }
+    for (list, key) in [("hosts","photo"),("gallery","src")] {
+        if let Some(items) = data[list].as_array() {
+            for item in items { if let Some(v) = item[key].as_str() { refs.push((v, "image")); } }
+        }
+    }
+    if let Some(v) = data["music"]["src"].as_str() { refs.push((v, "audio")); }
+    refs
+}
+
+pub fn references_media(data: &Value, key: &str) -> bool {
+    let url = format!("/api/pub/{}", key);
+    media_refs(data).iter().any(|(v, _)| *v == url.as_str())
+}
+
+pub async fn validate_media(d: &D1Database, inv: &Value, data: &Value) -> Result<bool> {
+    let id = vs(inv,"id");
+    let rows = q_all(d,"SELECT r2_key,kind FROM invitation_media WHERE invitation_id = ? AND user_id = ?",&[s(&id),s(&vs(inv,"owner_id"))]).await?;
+    for (url,kind) in media_refs(data) {
+        if url.is_empty() { continue; }
+        let Some(key) = url.strip_prefix("/api/pub/media/") else { return Ok(false) };
+        if !key.starts_with(&format!("{}/",id)) || !rows.iter().any(|r| vs(r,"r2_key") == format!("media/{}",key) && vs(r,"kind") == kind) { return Ok(false); }
+        if kind == "audio" && vi(inv,"music_upload") == 0 { return Ok(false); }
+    }
+    Ok(true)
+}
+
+pub fn sign_media(data: &mut Value, token: &str) {
+    match data {
+        Value::String(v) if v.starts_with("/api/pub/media/") => { v.push_str("?pt="); v.push_str(token); }
+        Value::Object(o) => { for v in o.values_mut() { sign_media(v,token); } }
+        Value::Array(a) => { for v in a { sign_media(v,token); } }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strips_private_and_unknown_fields() {
+        let d = public_data(&json!({"headline":"Example","email":"private","hosts":[{"name":"A","phone":"private"}],"gift":{"accounts":[{"number":"123","secret":"x"}]}})).unwrap();
+        assert_eq!(d,json!({"headline":"Example","hosts":[{"name":"A"}],"gift":{"accounts":[{"number":"123"}]}}));
+        assert!(public_data(&json!({"hosts":"bad"})).is_err());
+    }
+    #[test]
+    fn media_reference_exact_and_token_not_persisted() {
+        let mut d=json!({"cover":{"photo":"/api/pub/media/a/b.png"},"headline":"/api/pub/media/a/c.png"});
+        assert!(references_media(&d,"media/a/b.png"));
+        assert!(!references_media(&d,"media/a/c.png"));
+        sign_media(&mut d,"token");
+        assert_eq!(d["cover"]["photo"],"/api/pub/media/a/b.png?pt=token");
+    }
+}

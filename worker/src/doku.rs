@@ -1,0 +1,147 @@
+// Sandbox-only Checkout adapter. Production activation requires reconciliation/refund tests.
+use crate::auth::User;
+use crate::util::*;
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use hmac::{Hmac, Mac};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use worker::*;
+const TARGET: &str = "/checkout/v1/payment";
+const API: &str = "https://api-sandbox.doku.com/checkout/v1/payment";
+const WEBHOOK: &str = "/api/payments/doku/notification";
+const HOLD: i64 = 8_640_000_000_000_000; // hold promo until provider status is resolved
+struct Config { client: String, key: String }
+fn config(env: &Env) -> Option<Config> {
+    if var(env, "DOKU_ENV") != "sandbox" || var(env, "DOKU_SANDBOX_ENABLED") != "true" { return None; }
+    let client = env.secret("DOKU_CLIENT_ID").ok()?.to_string();
+    let key = env.secret("DOKU_SECRET_KEY").ok()?.to_string();
+    if client.is_empty() || key.is_empty() { None } else { Some(Config { client, key }) }
+}
+
+fn signature(client: &str, id: &str, stamp_type: &str, stamp: &str, target: &str, body: &[u8], key: &str) -> String {
+    let digest = B64.encode(Sha256::digest(body));
+    let canonical = format!("Client-Id:{}\nRequest-Id:{}\n{}:{}\nRequest-Target:{}\nDigest:{}", client,id,stamp_type,stamp,target,digest);
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC key");
+    mac.update(canonical.as_bytes());
+    format!("HMACSHA256={}", B64.encode(mac.finalize().into_bytes()))
+}
+fn header(h: &Headers, name: &str) -> String { h.get(name).ok().flatten().unwrap_or_default() }
+fn safe_payment_url(raw: &str) -> bool {
+    Url::parse(raw).ok().map(|u| u.scheme() == "https" && u.host_str() == Some("sandbox.doku.com")
+        && u.username().is_empty() && u.password().is_none() && u.port().is_none()
+        && u.path().starts_with("/checkout-link-v2/")).unwrap_or(false)
+}
+fn amount(v: &Value) -> Option<i64> { v.as_i64().or_else(|| v.as_str()?.parse().ok()) }
+fn stamp() -> String {
+    let s = now_iso(); format!("{}Z", &s[..19])
+}
+fn unavailable() -> Result<Response> {
+    Ok(Response::from_json(&json!({"error":"Pembayaran belum diaktifkan. Hubungi pengelola.","code":"payment_not_configured"}))?.with_status(503))
+}
+
+pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
+    let Some(c) = config(env) else { return unavailable() };
+    let d = db(env)?;
+    let Some(order) = q_one(&d, "SELECT * FROM orders WHERE id = ? AND user_id = ?", &[s(id),s(&user.id)]).await? else { return err(404,"Pesanan tidak ditemukan") };
+    if vs(&order,"status") != "pending" || vi(&order,"expires_at") < now_ms() { return err(409,"Pesanan sudah tidak dapat dibayar"); }
+    if let Some(p) = q_one(&d,"SELECT status,payment_url FROM payments WHERE order_id = ? AND provider = 'doku'",&[s(id)]).await? {
+        let url = vs(&p,"payment_url");
+        return if vs(&p,"status") == "pending" && safe_payment_url(&url) { ok(json!({"payment_url":url})) }
+            else { err(409,"Pembayaran sedang ditinjau. Jangan membuat pembayaran baru untuk invoice ini.") };
+    }
+    let minutes = (vi(&order,"expires_at") - now_ms()) / 60_000;
+    if minutes < 5 { return err(409,"Waktu pembayaran hampir habis. Buat pesanan baru."); }
+    let origin = var(env,"PUBLIC_ORIGIN").trim_end_matches('/').to_string();
+    let valid_origin = Url::parse(&origin).ok().map(|u| u.scheme()=="https" && u.path()=="/" && u.query().is_none() && u.fragment().is_none() && u.username().is_empty() && u.password().is_none()).unwrap_or(false);
+    if !valid_origin { return err(503,"URL sandbox publik HTTPS belum disiapkan"); }
+    let payment_id = new_id();
+    let request_id = new_id();
+    let total = vi(&order,"total");
+    let invoice = vs(&order,"invoice_number");
+    if total <= 0 { return err(409,"Nilai pesanan tidak valid"); }
+    let body = json!({"order":{"amount":total,"currency":"IDR","invoice_number":invoice,"callback_url":format!("{}/dashboard/riwayat",origin),"auto_redirect":true},
+        "payment":{"payment_due_date":minutes}}).to_string();
+    let now = now_iso();
+    // Claim a single checkout before the network call. Hold promo during ambiguous outcomes.
+    let result = d.batch(vec![
+        stmt(&d,"INSERT OR IGNORE INTO payments (id,order_id,provider,request_id,amount,status,created_at,updated_at) SELECT ?,id,'doku',?,total,'created',?,? FROM orders WHERE id=? AND status='pending' AND expires_at > ?",
+            &[s(&payment_id),s(&request_id),s(&now),s(&now),s(id),n(now_ms())])?,
+        stmt(&d,"UPDATE promotion_reservations SET expires_at=? WHERE status='reserved' AND order_item_id IN (SELECT i.id FROM order_items i JOIN payments p ON p.order_id=i.order_id WHERE p.id=?)",
+            &[n(HOLD),s(&payment_id)])?,
+    ]).await?;
+    if result.first().and_then(|r|r.meta().ok().flatten()).and_then(|m|m.changes).unwrap_or(0) != 1 { return err(409,"Checkout sudah diproses. Muat ulang halaman."); }
+    let ts = stamp();
+    let headers = Headers::new();
+    headers.set("content-type","application/json")?;
+    headers.set("client-id",&c.client)?;
+    headers.set("request-id",&request_id)?;
+    headers.set("request-timestamp",&ts)?;
+    headers.set("signature",&signature(&c.client,&request_id,"Request-Timestamp",&ts,TARGET,body.as_bytes(),&c.key))?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_headers(headers).with_body(Some(s(&body))).with_redirect(RequestRedirect::Error);
+    let mut response = match Fetch::Request(Request::new_with_init(API,&init)?).send().await {
+        Ok(r) => r, Err(_) => return err(502,"Status pengajuan DOKU belum diketahui; hubungi pengelola.")
+    };
+    let status = response.status_code();
+    let (cid,rid,rts,sig) = (header(response.headers(),"client-id"),header(response.headers(),"request-id"),header(response.headers(),"response-timestamp"),header(response.headers(),"signature"));
+    let bytes = response.bytes().await?;
+    if status != 200 || cid != c.client || rid != request_id || rts.is_empty() ||
+        !constant_eq(sig.as_bytes(),signature(&cid,&rid,"Response-Timestamp",&rts,TARGET,&bytes,&c.key).as_bytes()) {
+        return err(502,"Respons DOKU belum dapat diverifikasi. Hubungi pengelola.");
+    }
+    let data: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let response = &data["response"];
+    let url = response["payment"]["url"].as_str().unwrap_or("");
+    if !safe_payment_url(url) || response["order"]["invoice_number"].as_str() != Some(invoice.as_str()) || amount(&response["order"]["amount"]) != Some(total) {
+        return err(502,"Rincian pembayaran DOKU tidak sesuai. Hubungi pengelola.");
+    }
+    // A concurrent SUCCESS event must never be overwritten by pending.
+    exec(&d,"UPDATE payments SET status='pending',payment_url=?,updated_at=? WHERE id=? AND status='created'",&[s(url),s(&now_iso()),s(&payment_id)]).await?;
+    ok(json!({"payment_url":url}))
+}
+
+pub async fn notification(mut req: Request, ctx: Ctx) -> Result<Response> {
+    let Some(c) = config(&ctx.env) else { return unavailable() };
+    let (client,id,ts,sig) = (header(req.headers(),"client-id"),header(req.headers(),"request-id"),header(req.headers(),"request-timestamp"),header(req.headers(),"signature"));
+    if client != c.client || id.is_empty() || id.len()>128 || ts.is_empty() || ts.len()>40 { return err(401,"Not authorized"); }
+    let bytes = crate::guard!(bounded_body(&mut req, 128 * 1024).await);
+    if bytes.len()>64*1024 { return err(413,"Too large"); }
+    if !constant_eq(sig.as_bytes(),signature(&client,&id,"Request-Timestamp",&ts,WEBHOOK,&bytes,&c.key).as_bytes()) { return err(401,"Not authorized"); }
+    let when = js_sys::Date::parse(&ts);
+    if !when.is_finite() || when > now_ms() as f64 + 300_000.0 || when < now_ms() as f64 - 7.0*86_400_000.0 { return err(401,"Invalid timestamp"); }
+    let Ok(event)=serde_json::from_slice::<Value>(&bytes) else { return err(400,"Invalid body") };
+    let transaction=&event["transaction"]; let order=&event["order"];
+    // Checkout allows another channel after FAILED; only SUCCESS may activate.
+    if transaction["status"].as_str()!=Some("SUCCESS") { return ok(json!({"ok":true})); }
+    let request_id=vs(transaction,"original_request_id");
+    let invoice=vs(order,"invoice_number");
+    let d=db(&ctx.env)?;
+    let Some(p)=q_one(&d,"SELECT p.id,p.order_id,p.amount,p.status,o.total,o.invoice_number FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.provider='doku' AND p.request_id=? AND o.invoice_number=?",&[s(&request_id),s(&invoice)]).await? else { return err(404,"Unknown invoice") };
+    if amount(&order["amount"]) != Some(vi(&p,"amount")) || vi(&p,"total") != vi(&p,"amount") || order.get("currency").map(|v|v.as_str()!=Some("IDR")).unwrap_or(false) { return err(409,"Amount or currency mismatch"); }
+    if vs(&p,"status") == "success" { return ok(json!({"ok":true})); }
+    if !matches!(vs(&p,"status").as_str(),"created"|"pending") { return err(409,"Payment state mismatch"); }
+    let now=now_iso();
+    let normalized=json!({"invoice_number":invoice,"amount":vi(&p,"amount"),"status":"SUCCESS","original_request_id":request_id});
+    // D1 batch + triggers: event, payment, order, promotion and entitlement are atomic.
+    d.batch(vec![
+        stmt(&d,"INSERT OR IGNORE INTO payment_events (id,provider,event_key,order_id,signature_valid,payload,outcome,created_at) VALUES (?,'doku',?,?,1,?,'success',?)",&[s(&new_id()),s(&id),s(&vs(&p,"order_id")),s(&normalized.to_string()),s(&now)])?,
+        stmt(&d,"UPDATE payments SET status='success',updated_at=? WHERE id=? AND status IN ('created','pending') AND EXISTS (SELECT 1 FROM payment_events WHERE event_key=? AND order_id=?)",&[s(&now),s(&vs(&p,"id")),s(&id),s(&vs(&p,"order_id"))])?,
+    ]).await?;
+    ok(json!({"ok":true}))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn payment_url_is_restricted() {
+        assert!(safe_payment_url("https://sandbox.doku.com/checkout-link-v2/token"));
+        assert!(!safe_payment_url("https://sandbox.doku.com.evil.test/checkout-link-v2/token"));
+        assert!(!safe_payment_url("https://sandbox.doku.com@evil.test/checkout-link-v2/token"));
+    }
+    #[test]
+    fn signature_changes_with_body_and_path() {
+        let a=signature("client","id","Request-Timestamp","ts","/a",b"{}","key");
+        assert_ne!(a,signature("client","id","Request-Timestamp","ts","/a",b"{ }","key"));
+        assert_ne!(a,signature("client","id","Request-Timestamp","ts","/b",b"{}","key"));
+    }
+}

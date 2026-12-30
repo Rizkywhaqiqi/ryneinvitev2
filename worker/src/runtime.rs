@@ -53,14 +53,49 @@ pub async fn quarantine_file(_req: Request, ctx: Ctx) -> Result<Response> {
     }
 }
 
-pub async fn public_object(_req: Request, ctx: Ctx) -> Result<Response> {
+pub async fn public_object(req: Request, ctx: Ctx) -> Result<Response> {
     let key = ctx.param("key").cloned().unwrap_or_default();
-    let allowed = ["themes/", "media/", "thumbs/"].iter().any(|p| key.starts_with(p));
+    if safe_path(&key) && key.starts_with("media/") { return customer_media(req,ctx,&key).await; }
+    let allowed = ["themes/", "thumbs/"].iter().any(|p| key.starts_with(p));
     if !allowed || !safe_path(&key) { return err(404, "Tidak ditemukan"); }
     match r2_get(&ctx.env.bucket("PUBLIC")?, &key).await? {
         Some((b, ct)) => bytes_response(b, &ct, IMMUTABLE),
         None => err(404, "Tidak ditemukan"),
     }
+}
+
+// Check D1 and the exact published snapshot before serving each private media object.
+// The former public bucket is a migration fallback ONLY after authorization.
+async fn customer_media(req: Request, ctx: Ctx, key: &str) -> Result<Response> {
+    let d=db(&ctx.env)?;
+    let Some(row)=q_one(&d,"SELECT i.id,i.owner_id,i.slug,i.status,i.active_until,i.snapshot_key,i.published_revision,e.status AS entitlement_status FROM invitation_media m JOIN invitations i ON i.id=m.invitation_id AND i.owner_id=m.user_id JOIN invitation_entitlements e ON e.invitation_id=i.id JOIN users u ON u.id=i.owner_id WHERE m.r2_key=? AND i.deleted_at IS NULL AND u.status='active' AND e.status='active'",&[s(key)]).await? else { return err(404,"Tidak ditemukan") };
+    let id=vs(&row,"id");
+    let owner=crate::auth::current_user(&req,&ctx.env).await?.is_some_and(|u|u.id==vs(&row,"owner_id"));
+    let token=query_param(&req,"pt").unwrap_or_default();
+    let preview=verify_token(&ctx.env,&token,&format!("inv:{}",id));
+    let live=if !owner && !preview && vs(&row,"status")=="published" && voi(&row,"active_until").is_none_or(|t|t>now_ms()) {
+        match read_snapshot(&ctx.env,&row).await? {
+            Some(snap) => crate::customer_data::references_media(&snap["payload"]["data"],key),
+            None => false
+        }
+    } else { false };
+    if !owner && !preview && !live { return err(404,"Tidak ditemukan"); }
+    let object=match r2_get(&ctx.env.bucket("PRIVATE")?,key).await? {
+        Some(v)=>Some(v),None=>r2_get(&ctx.env.bucket("PUBLIC")?,key).await?
+    };
+    match object {
+        Some((b,ct))=>bytes_response(b,&ct,"private, no-store"),
+        None=>err(404,"Tidak ditemukan")
+    }
+}
+
+pub async fn read_snapshot(env: &Env, row: &Value) -> Result<Option<Value>> {
+    let mut key=vs(row,"snapshot_key");
+    if key.is_empty() { key=format!("snap/{}.json",vs(row,"slug")); }
+    let Some((bytes,_))=r2_get(&env.bucket("PRIVATE")?,&key).await? else { return Ok(None) };
+    let snap: Value=serde_json::from_slice(&bytes).unwrap_or(json!({}));
+    if vs(&snap,"invitation_id") != vs(row,"id") || vi(&snap,"revision") != vi(row,"published_revision") || voi(&snap,"active_until").is_some_and(|t|t<=now_ms()) { return Ok(None); }
+    Ok(Some(snap))
 }
 
 fn csp(env: &Env, nonce: &str) -> String {
@@ -75,7 +110,7 @@ pub fn build_html(env: &Env, index: &str, base: &str, payload: &Value, cache: &s
     let nonce = rand_hex(12);
     let data = payload.to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
     let inject = format!(
-        "<base href=\"{}\"><script nonce=\"{}\">window.__RYNE__={};</script><script src=\"{}/api/rt/sdk.js\"></script>",
+        "<base href=\"{}\"><script nonce=\"{}\">window.__RYNE__={};</script><script src=\"{}/api/rt/sdk.js?v=2\"></script>",
         base, nonce, data, rt_origin(env)
     );
     let lower = index.to_ascii_lowercase();
@@ -165,8 +200,9 @@ pub async fn render_draft(req: Request, ctx: Ctx) -> Result<Response> {
     let pt = query_param(&req, "pt").unwrap_or_default();
     if !verify_token(&ctx.env, &pt, &format!("inv:{}", id)) { return message_page(&ctx.env, "Akses ditolak", "Tautan pratinjau tidak valid."); }
     let d = db(&ctx.env)?;
-    let Some(inv) = q_one(&d, "SELECT i.*, t.overrides_json, t.template_version_id, v.status AS version_status, v.assets_json FROM invitations i JOIN themes t ON t.id = i.theme_id JOIN template_versions v ON v.id = t.template_version_id WHERE i.id = ? AND i.deleted_at IS NULL", &[s(&id)]).await? else { return err(404, "Tidak ditemukan") };
-    let payload = invitation_payload(&d, &inv, "preview", &origin(&ctx.env)).await?;
+    let Some(inv) = q_one(&d, "SELECT i.*, t.overrides_json, t.template_version_id, v.status AS version_status, v.assets_json FROM invitations i JOIN themes t ON t.id = i.theme_id JOIN template_versions v ON v.id = t.template_version_id JOIN invitation_entitlements e ON e.invitation_id=i.id JOIN users u ON u.id=i.owner_id WHERE i.id = ? AND i.deleted_at IS NULL AND e.status <> 'revoked' AND u.status='active'", &[s(&id)]).await? else { return err(404, "Tidak ditemukan") };
+    let mut payload = invitation_payload(&d, &inv, "preview", &origin(&ctx.env)).await?;
+    crate::customer_data::sign_media(&mut payload["data"],&pt);
     let vid = vs(&inv, "template_version_id");
     let st = vs(&inv, "version_status");
     let Some(index) = load_index(&ctx.env, &vid, st != "approved").await? else { return err(404, "Berkas tidak ditemukan") };
@@ -175,7 +211,8 @@ pub async fn render_draft(req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn invitation_payload(d: &D1Database, inv: &Value, mode: &str, origin: &str) -> Result<Value> {
     let (labels, _) = category_sample(d, &vs(inv, "category_code")).await?;
-    let mut data: Value = serde_json::from_str(&vs(inv, "data_json")).unwrap_or(json!({}));
+    let raw: Value = serde_json::from_str(&vs(inv, "data_json")).unwrap_or(json!({}));
+    let mut data = crate::customer_data::public_data(&raw).unwrap_or(json!({}));
     data["contract"] = json!("ryne.data@1");
     data["labels"] = labels;
     data["invitation"] = json!({ "id": vs(inv, "id"), "slug": vs(inv, "slug"), "title": vs(inv, "title"), "category": vs(inv, "category_code") });
@@ -184,26 +221,25 @@ pub async fn invitation_payload(d: &D1Database, inv: &Value, mode: &str, origin:
     Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "parentOrigin": origin }))
 }
 
-pub async fn render_invitation(req: Request, ctx: Ctx) -> Result<Response> {
-    let slug = ctx.param("slug").cloned().unwrap_or_default();
-    let cache = Cache::default();
-    let _ = &req;
-    let key = format!("{}/api/render/inv/{}", rt_origin(&ctx.env), slug);
-    if let Some(hit) = cache.get(key.as_str(), false).await? { return Ok(hit); }
-    let Some((bytes, _)) = r2_get(&ctx.env.bucket("PRIVATE")?, &format!("snap/{}.json", slug)).await? else {
-        return message_page(&ctx.env, "Undangan tidak tersedia", "Undangan ini belum dipublikasikan atau sudah tidak aktif.");
+pub async fn render_invitation(_req: Request, ctx: Ctx) -> Result<Response> {
+    let slug=ctx.param("slug").cloned().unwrap_or_default();
+    let d=db(&ctx.env)?;
+    let Some(row)=q_one(&d,"SELECT i.id,i.slug,i.snapshot_key,i.published_revision,i.active_until FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id JOIN users u ON u.id=i.owner_id WHERE i.slug=? AND i.status='published' AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until>?) AND e.status='active' AND u.status='active'",&[s(&slug),n(now_ms())]).await? else {
+        return message_page(&ctx.env,"Undangan tidak tersedia","Undangan ini belum dipublikasikan atau sudah tidak aktif.");
     };
-    let snap: Value = serde_json::from_slice(&bytes).unwrap_or(json!({}));
-    if let Some(until) = voi(&snap, "active_until") {
-        if until < now_ms() { return message_page(&ctx.env, "Masa aktif berakhir", "Masa aktif undangan ini telah berakhir."); }
+    let Some(snap)=read_snapshot(&ctx.env,&row).await? else { return message_page(&ctx.env,"Tidak tersedia","Undangan belum siap."); };
+    let vid=vs(&snap,"template_version_id");
+    let Some(index)=load_index(&ctx.env,&vid,false).await? else { return message_page(&ctx.env,"Tidak tersedia","Template undangan tidak ditemukan."); };
+    let mut payload=snap["payload"].clone();
+    // Old snapshots may have been created before the allowlist.
+    let mut data=crate::customer_data::public_data(&payload["data"]).unwrap_or(json!({}));
+    for key in ["contract","labels","invitation"] {
+        // Legacy metadata was overwritten by the server during publication.
+        data[key]=payload["data"][key].clone();
     }
-    let vid = vs(&snap, "template_version_id");
-    let Some(index) = load_index(&ctx.env, &vid, false).await? else { return message_page(&ctx.env, "Tidak tersedia", "Template undangan tidak ditemukan.") };
-    let mut payload = snap["payload"].clone();
-    payload["parentOrigin"] = json!(origin(&ctx.env));
-    let mut resp = build_html(&ctx.env, &index, &base_for(&ctx.env, &vid, "approved"), &payload, "public, max-age=300")?;
-    cache.put(key.as_str(), resp.cloned()?).await?;
-    Ok(resp)
+    payload["data"]=data;
+    payload["parentOrigin"]=json!(origin(&ctx.env));
+    build_html(&ctx.env,&index,&base_for(&ctx.env,&vid,"approved"),&payload,"private, no-store")
 }
 
 pub async fn purge_invitation(env: &Env, slug: &str) {

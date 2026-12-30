@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
-import { CATEGORY_LABEL, rupiah, type CatalogItem, type Pkg, type Promo } from "../lib/api.ts";
-import { apiUrl } from "../lib/api.ts";
+import { CATEGORY_LABEL, rupiah, type CatalogItem, type Pkg, type Promo } from "../lib/api";
+import { apiUrl } from "../lib/api";
 
 export function PromoBar({ promo }: { promo?: Promo }) {
   if (!promo) return null;
   return promo.active ? (
-    <p className="text-sm text-stone" data-testid="promo-remaining">Harga peluncuran berlaku untuk 100 undangan pertama yang terbayar. <span className="font-semibold text-ink">Tersisa {promo.remaining} dari {promo.quota}.</span></p>
+    <p className="text-sm text-stone" data-testid="promo-remaining">Harga peluncuran berlaku untuk {promo.quota} undangan pertama yang terbayar. <span className="font-semibold text-ink">Tersisa {promo.remaining} dari {promo.quota}.</span></p>
   ) : <p className="text-sm text-stone" data-testid="promo-ended">Kuota harga peluncuran telah habis. Harga normal berlaku.</p>;
 }
 
@@ -21,7 +21,7 @@ export function PackageCards({ packages, promo }: { packages: Pkg[]; promo?: Pro
             <p className="mt-2 font-display text-[54px] leading-none" data-testid={`package-price-${p.code}`}>{rupiah(p.price)}</p>
             <p className={`mt-1 text-xs ${p.code === "alive" ? "text-porcelain/60" : "text-stone"}`}>per undangan</p>
           </div>
-          <ul className="mt-8 grid flex-1 content-start gap-2.5 text-sm">{p.features_json.map((f) => <li key={f} className="border-t border-current/10 pt-2.5 opacity-90">{f}</li>)}</ul>
+          <ul className="mt-8 grid flex-1 content-start gap-2.5 text-sm">{p.features_json.map((f) => <li key={f} className="border-t border-current/10 pt-2.5 opacity-90">{/QR Guest Pass/i.test(f) ? "QR Guest Pass (dalam pengembangan)" : f}</li>)}</ul>
           <Link to={`/katalog?paket=${p.code}`} className={`mt-8 ${p.code === "alive" ? "btn-ember" : "btn-primary"}`} data-testid={`package-select-${p.code}`}>Lihat koleksi {p.name}</Link>
         </article>
       ))}

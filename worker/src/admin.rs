@@ -10,7 +10,7 @@ const THEME_EXT: [&str; 6] = ["json", "webp", "png", "jpg", "jpeg", "txt"];
 
 pub async fn import_master(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_admin(&req, &ctx.env).await);
-    let bytes = req.bytes().await?;
+    let bytes = guard!(bounded_body(&mut req, MAX_ZIP).await);
     let ex = match extract(&bytes, &TEMPLATE_EXT) { Ok(e) => e, Err(m) => { audit(&ctx.env, Some(&u.id), "template.import_rejected", "", json!({ "reason": m }), &client_ip(&req)).await; return err(422, &m) } };
     if ex.files.iter().any(|(p, _)| p.ends_with(".html") && p != "index.html") { return err(422, "Hanya index.html yang diizinkan sebagai dokumen HTML"); }
     let (manifest, assets) = match validate_manifest(&ex.files) { Ok(v) => v, Err(m) => return err(422, &m) };
@@ -108,7 +108,7 @@ pub async fn import_theme(mut req: Request, ctx: Ctx) -> Result<Response> {
     let tid = ctx.param("tid").cloned().unwrap_or_default();
     let d = db(&ctx.env)?;
     let Some(t) = q_one(&d, "SELECT t.id, t.current_version_id, v.assets_json, v.manifest_json FROM templates t JOIN template_versions v ON v.id = t.current_version_id WHERE t.id = ?", &[s(&tid)]).await? else { return err(404, "Master belum memiliki versi aktif yang disetujui") };
-    let bytes = req.bytes().await?;
+    let bytes = guard!(bounded_body(&mut req, MAX_ZIP).await);
     let ex = match extract(&bytes, &THEME_EXT) { Ok(e) => e, Err(m) => return err(422, &m) };
     let Some(tj) = find(&ex.files, "theme.json") else { return err(422, "theme.json wajib ada") };
     let theme: Value = match serde_json::from_slice(tj) { Ok(v) => v, Err(_) => return err(422, "theme.json bukan JSON valid") };
@@ -180,7 +180,7 @@ pub async fn theme_get(req: Request, ctx: Ctx) -> Result<Response> {
 pub async fn theme_save(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_admin(&req, &ctx.env).await);
     let id = ctx.param("id").cloned().unwrap_or_default();
-    let Ok(b) = req.json::<Value>().await else { return err(400, "Data tidak valid") };
+    let b = guard!(bounded_json::<Value>(&mut req).await);
     let d = db(&ctx.env)?;
     let Some(cur) = q_one(&d, "SELECT * FROM themes WHERE id = ?", &[s(&id)]).await? else { return err(404, "Tema tidak ditemukan") };
     let pick = |k: &str| b.get(k).and_then(|v| v.as_str()).map(|x| x.to_string()).unwrap_or_else(|| vs(&cur, k));
@@ -243,7 +243,7 @@ pub async fn theme_action(req: Request, ctx: Ctx) -> Result<Response> {
 pub async fn theme_asset(mut req: Request, ctx: Ctx) -> Result<Response> {
     guard!(require_admin(&req, &ctx.env).await);
     let id = ctx.param("id").cloned().unwrap_or_default();
-    let bytes = req.bytes().await?;
+    let bytes = guard!(bounded_body(&mut req, 6 * 1024 * 1024).await);
     let Some(ct) = sniff_image(&bytes) else { return err(415, "Aset harus WebP, PNG, atau JPEG") };
     if bytes.len() > 6 * 1024 * 1024 { return err(413, "Ukuran aset maksimal 6 MB"); }
     let key = format!("themes/{}/studio/{}.{}", id, new_id(), ext_for(ct));
@@ -277,7 +277,7 @@ pub async fn packages_get(req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn packages_save(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_admin(&req, &ctx.env).await);
-    let Ok(b) = req.json::<Value>().await else { return err(400, "Data tidak valid") };
+    let b = guard!(bounded_json::<Value>(&mut req).await);
     let d = db(&ctx.env)?;
     let now = now_iso();
     let mut stmts = vec![];
@@ -322,7 +322,7 @@ pub async fn orders(req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn grant(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_admin(&req, &ctx.env).await);
-    let Ok(b) = req.json::<Value>().await else { return err(400, "Data tidak valid") };
+    let b = guard!(bounded_json::<Value>(&mut req).await);
     let email = vs(&b, "email").trim().to_lowercase();
     let pkg = vs(&b, "package_code");
     let note = vs(&b, "note");

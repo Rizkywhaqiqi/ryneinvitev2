@@ -1,7 +1,17 @@
-import { useEffect, useRef, useState } from "react";
-import { api, apiUrl } from "../lib/api.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, apiUrl } from "../lib/api";
 
-const MAPS = /^https:\/\/((www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?waze\.com)/;
+function allowedMap(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+    const h = u.hostname;
+    if (["maps.google.com", "maps.google.co.id", "maps.app.goo.gl", "waze.com", "www.waze.com"].includes(h)) return true;
+    if (h === "goo.gl") return u.pathname.startsWith("/maps/");
+    return ["google.com", "www.google.com", "google.co.id", "www.google.co.id"].includes(h) &&
+      (u.pathname === "/maps" || u.pathname.startsWith("/maps/"));
+  } catch { return false; }
+}
 
 type Props = {
   src: string; title: string; className?: string;
@@ -12,19 +22,37 @@ type Props = {
 export default function InvitationFrame({ src, title, className, live, data, theme, highlight, testId }: Props) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
+  const port = useRef<MessagePort | null>(null);
+  const bridge = useMemo(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join(""), [src]);
+  const frameSrc = useMemo(() => {
+    const url = new URL(apiUrl(src), location.origin);
+    url.searchParams.set("bridge", bridge);
+    return url.href;
+  }, [src, bridge]);
   const latest = useRef({ data, live });
   latest.current = { data, live };
 
-  const post = (msg: object) => ref.current?.contentWindow?.postMessage({ ns: "ryne", v: 1, ...msg }, "*");
+  const post = (msg: object) => port.current?.postMessage({ ns: "ryne", v: 1, ...msg });
 
   useEffect(() => {
-    const onMsg = async (ev: MessageEvent) => {
+    setLoaded(false);
+    const onMsg = (ev: MessageEvent) => {
       if (!ref.current || ev.source !== ref.current.contentWindow || ev.origin !== "null") return;
       const m = ev.data;
-      if (!m || m.ns !== "ryne" || m.v !== 1) return;
-      if (m.type === "loaded") { setLoaded(true); return; }
-      if (m.type !== "action" || typeof m.id !== "string") return;
-      const reply = (ok: boolean, payload?: unknown, error?: string) => post({ type: "result", id: m.id, ok, data: payload, error });
+      if (!m || m.ns !== "ryne" || m.v !== 1 || m.type !== "loaded" || m.bridge !== bridge || !ev.ports[0]) return;
+      port.current?.close();
+      const channel = ev.ports[0];
+      port.current = channel;
+      channel.onmessage = (e) => { void onAction(e, channel); };
+      setLoaded(true);
+    };
+    const onAction = async (ev: MessageEvent, channel: MessagePort) => {
+      if (port.current !== channel) return;
+      const m = ev.data;
+      if (!m || m.ns !== "ryne" || m.v !== 1 || m.type !== "action" || typeof m.id !== "string" || m.id.length > 64) return;
+      const reply = (ok: boolean, payload?: unknown, error?: string) => {
+        if (port.current === channel) channel.postMessage({ ns: "ryne", v: 1, type: "result", id: m.id, ok, data: payload, error });
+      };
       const p = (m.payload && typeof m.payload === "object" ? m.payload : {}) as Record<string, any>;
       const { live: lv, data: d } = latest.current;
       try {
@@ -32,7 +60,7 @@ export default function InvitationFrame({ src, title, className, live, data, the
           case "location.open": {
             const events = ((d as any)?.events) || [];
             const url = String(events[p.event | 0]?.venue?.map_url || p.url || "");
-            if (!MAPS.test(url)) return reply(false, null, "Tautan lokasi belum diatur atau tidak didukung");
+            if (!allowedMap(url)) return reply(false, null, "Tautan lokasi belum diatur atau tidak didukung");
             window.open(url, "_blank", "noopener,noreferrer");
             return reply(true);
           }
@@ -43,7 +71,8 @@ export default function InvitationFrame({ src, title, className, live, data, the
           case "wish.submit": {
             if (!lv) return reply(false, null, "Mode pratinjau: formulir aktif setelah undangan dipublikasikan.");
             const path = m.name === "rsvp.submit" ? "rsvp" : "wishes";
-            await api(`/api/public/inv/${lv.slug}/${path}`, { body: { ...p, guest_token: lv.guestToken } });
+            const body = path === "rsvp" ? { name: String(p.name || "").slice(0,80), attendance: p.attendance, pax: p.pax, guest_token: lv.guestToken } : { name: String(p.name || "").slice(0,80), message: String(p.message || "").slice(0,500), guest_token: lv.guestToken };
+            await api(`/api/public/inv/${lv.slug}/${path}`, { body });
             return reply(true);
           }
           case "wishes.list": {
@@ -57,21 +86,21 @@ export default function InvitationFrame({ src, title, className, live, data, the
       } catch (e: any) { reply(false, null, e?.message || "Gagal"); }
     };
     window.addEventListener("message", onMsg);
-    return () => window.removeEventListener("message", onMsg);
-  }, []);
+    return () => { window.removeEventListener("message", onMsg); port.current?.close(); port.current = null; };
+  }, [bridge]);
 
   useEffect(() => { if (loaded && data) post({ type: "data", data }); }, [loaded, data]);
   useEffect(() => { if (loaded && theme) post({ type: "theme", theme }); }, [loaded, theme]);
   useEffect(() => { if (loaded) post({ type: "highlight", slot: highlight || "" }); }, [loaded, highlight]);
   useEffect(() => {
     if (!loaded || !live?.guestToken) return;
+    const currentPort = port.current;
     api<{ guest: { name: string; pax: number } | null }>(`/api/public/inv/${live.slug}/guest?to=${encodeURIComponent(live.guestToken)}`)
-      .then((r) => r.guest && post({ type: "guest", guest: r.guest })).catch(() => {});
+      .then((r) => r.guest && currentPort === port.current && post({ type: "guest", guest: r.guest })).catch(() => {});
   }, [loaded, live?.slug, live?.guestToken]);
-  useEffect(() => setLoaded(false), [src]);
 
   return (
-    <iframe ref={ref} data-testid={testId || "invitation-frame"} title={title} src={apiUrl(src)} className={className}
+    <iframe ref={ref} data-testid={testId || "invitation-frame"} title={title} src={frameSrc} className={className}
       sandbox="allow-scripts" allow="autoplay; clipboard-write" referrerPolicy="no-referrer" loading="lazy" />
   );
 }

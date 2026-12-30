@@ -1,9 +1,12 @@
 mod admin;
 mod auth;
 mod catalog;
+mod customer_data;
+mod doku;
 mod importer;
 mod invitations;
 mod orders;
+mod oauth;
 mod runtime;
 mod util;
 
@@ -16,7 +19,7 @@ fn security_headers(mut resp: Response, path: &str) -> Result<Response> {
         if h.get("content-security-policy")?.is_none() { h.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'")?; }
     }
     h.set("x-content-type-options", "nosniff")?;
-    h.set("referrer-policy", "strict-origin-when-cross-origin")?;
+    if h.get("referrer-policy")?.is_none() { h.set("referrer-policy", "no-referrer")?; }
     if h.get("cache-control")?.is_none() { h.set("cache-control", "no-store")?; }
     Ok(resp)
 }
@@ -33,6 +36,9 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .post_async("/api/auth/login", auth::login)
         .post_async("/api/auth/logout", auth::logout)
         .get_async("/api/auth/me", auth::me)
+        .get_async("/api/auth/providers", oauth::providers)
+        .get_async("/api/auth/google/start", oauth::start)
+        .get_async("/api/auth/google/callback", oauth::callback)
         .put_async("/api/auth/profile", auth::update_profile)
         .get_async("/api/public/config", catalog::config)
         .get_async("/api/public/catalog", catalog::catalog)
@@ -54,6 +60,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get_async("/api/me/orders", orders::list)
         .post_async("/api/orders", orders::create)
         .post_async("/api/orders/:id/pay", orders::pay)
+        .post_async("/api/payments/doku/notification", doku::notification)
         .get_async("/api/invitations", invitations::list)
         .post_async("/api/invitations", invitations::create)
         .get_async("/api/invitations/:id", invitations::detail)
@@ -86,7 +93,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let resp = match router.run(req, env).await {
         Ok(r) => r,
         Err(e) => {
-            console_error!("handler error on {}: {}", path, e);
+            console_error!("handler error on {}", path);
+            let _ = e;
             Response::from_json(&serde_json::json!({ "error": "Terjadi kesalahan server" }))?.with_status(500)
         }
     };

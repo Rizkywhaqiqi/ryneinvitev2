@@ -1,4 +1,6 @@
-# Executed test results — Phases 1–2 (December 2026)
+# Historical test results — Phases 1–2 (December 2026)
+
+These are the earlier project team's reported results, not a re-run for the hardening branch. See PRODUCTION_READINESS.md for the current review and validation limitations.
 
 Environment: preview container, Rust 1.101 → `wasm32-unknown-unknown`, `worker` 0.10, Wrangler 4.177 `wrangler dev --local` (Miniflare D1 + R2 simulation), Vite 6 production build.
 

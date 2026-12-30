@@ -109,7 +109,6 @@ pub fn var(env: &Env, k: &str) -> String {
 
 pub fn client_ip(req: &Request) -> String {
     req.headers().get("cf-connecting-ip").ok().flatten()
-        .or_else(|| req.headers().get("x-forwarded-for").ok().flatten())
         .unwrap_or_default()
 }
 
@@ -124,9 +123,9 @@ pub async fn rate_limited(env: &Env, key: &str) -> bool {
     match env.rate_limiter("RL") {
         Ok(rl) => match rl.limit(key.to_string()).await {
             Ok(o) => !o.success,
-            Err(_) => false,
+            Err(_) => true,
         },
-        Err(_) => false,
+        Err(_) => true,
     }
 }
 
@@ -188,19 +187,26 @@ pub fn hmac_hex(key: &str, msg: &str) -> String {
     hex::encode(m.finalize().into_bytes())
 }
 
+fn runtime_key(env: &Env) -> Option<String> {
+    let key = env.secret("RUNTIME_SIGNING_KEY").ok()?.to_string();
+    if key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) &&
+        key.bytes().any(|b| b != key.as_bytes()[0]) { Some(key) } else { None }
+}
 pub fn sign_token(env: &Env, scope: &str, ttl_ms: i64) -> String {
+    let Some(key) = runtime_key(env) else { return String::new() };
     let exp = now_ms() + ttl_ms;
     let payload = format!("{}.{}", scope, exp);
-    format!("{}.{}", payload, &hmac_hex(&var(env, "RUNTIME_SIGNING_KEY"), &payload)[..32])
+    format!("{}.{}", payload, &hmac_hex(&key, &payload)[..32])
 }
 pub fn verify_token(env: &Env, token: &str, scope: &str) -> bool {
+    let Some(key) = runtime_key(env) else { return false };
     let parts: Vec<&str> = token.rsplitn(3, '.').collect();
     if parts.len() != 3 { return false; }
     let (sig, exp, sc) = (parts[0], parts[1], parts[2]);
     if sc != scope { return false; }
     let exp_n: i64 = exp.parse().unwrap_or(0);
     if exp_n < now_ms() { return false; }
-    let expect = &hmac_hex(&var(env, "RUNTIME_SIGNING_KEY"), &format!("{}.{}", sc, exp))[..32];
+    let expect = &hmac_hex(&key, &format!("{}.{}", sc, exp))[..32];
     constant_eq(expect.as_bytes(), sig.as_bytes())
 }
 pub fn constant_eq(a: &[u8], b: &[u8]) -> bool {
@@ -229,4 +235,25 @@ pub fn slugify(x: &str) -> String {
         if c.is_ascii_alphanumeric() { out.push(c); } else if !out.ends_with('-') && !out.is_empty() { out.push('-'); }
     }
     out.trim_matches('-').chars().take(40).collect()
+}
+
+pub async fn bounded_body(req: &mut Request, max: usize) -> Guarded<Vec<u8>> {
+    use futures_util::StreamExt;
+    if req.headers().get("content-length").ok().flatten().and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n > max) {
+        return Err(fail(413, "Ukuran permintaan terlalu besar"));
+    }
+    let stream = req.stream().map_err(|_| fail(400, "Body permintaan tidak valid"))?;
+    futures_util::pin_mut!(stream);
+    let mut out = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| fail(400, "Body permintaan tidak valid"))?;
+        if chunk.len() > max.saturating_sub(out.len()) { return Err(fail(413, "Ukuran permintaan terlalu besar")); }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+pub async fn bounded_json<T: serde::de::DeserializeOwned>(req: &mut Request) -> Guarded<T> {
+    let bytes = bounded_body(req, 128 * 1024).await?;
+    serde_json::from_slice(&bytes).map_err(|_| fail(400, "Data tidak valid"))
 }

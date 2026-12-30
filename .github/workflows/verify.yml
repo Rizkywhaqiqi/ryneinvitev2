@@ -1,0 +1,125 @@
+name: Verify RyneInvite
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install -g yarn@1.22.22
+      - run: yarn install --frozen-lockfile --non-interactive
+      - run: yarn tsc --noEmit
+      - run: yarn build
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo check --locked --target wasm32-unknown-unknown
+      - run: cargo test --locked --lib
+      - run: cargo build --locked --release --target wasm32-unknown-unknown
+  database:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tests/test_migrations.py
+  template-packs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install "Pillow>=11,<14"
+      - run: python templates/tools/build.py
+      - run: python tests/test_template_packs.py
+  local-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: npm install -g yarn@1.22.22
+      - run: yarn install --frozen-lockfile --non-interactive && yarn build
+        working-directory: frontend
+      - run: npm ci
+        working-directory: worker
+      - run: cargo install worker-build --locked
+      - run: pip install "Pillow>=11,<14" httpx
+      - run: python templates/tools/build.py
+      - run: bash tests/run_local_e2e.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-e2e-report
+          path: test_reports/worker_e2e.json
+          if-no-files-found: ignore
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.24.3 git --redact --no-banner /repo
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm install -g yarn@1.22.22
+      - run: yarn audit --groups dependencies --level high
+        working-directory: frontend
+      - if: always()
+        run: cargo install cargo-audit --locked
+      - if: always()
+        run: cargo audit
+        working-directory: worker
+
+  image-optimizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install -g yarn@1.22.22
+      - run: yarn install --frozen-lockfile --non-interactive
+        working-directory: frontend
+      - run: yarn tsc src/lib/optimizeImage.ts --target es2020 --module es2020 --lib ES2020,DOM --skipLibCheck --outDir /tmp/ryne-photo-test
+        working-directory: frontend
+      - run: pip install 'playwright>=1.50,<2' && python -m playwright install --with-deps chromium
+      - run: python tests/test_image_optimizer.py /tmp/ryne-photo-test/optimizeImage.js
