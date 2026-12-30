@@ -5,6 +5,7 @@ import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import InvitationFrame from "../components/InvitationFrame";
 import { api, apiUrl, PACKAGE_RANK } from "../lib/api";
 import { useApp } from "../lib/app";
+import { optimizeImage } from "../lib/optimizeImage";
 
 type F = [string, string, string?];
 const LISTS: Record<string, { label: string; fields: F[]; blank: any }> = {
@@ -18,15 +19,6 @@ const LISTS: Record<string, { label: string; fields: F[]; blank: any }> = {
 const SECTIONS = [["gallery", "Galeri"], ["story", "Kisah"], ["dresscode", "Dress code"], ["gift", "Tanda kasih"], ["rsvp", "RSVP"], ["wishes", "Ucapan"]];
 const get = (o: any, p: string) => p.split(".").reduce((a, k) => (a == null ? a : a[k]), o);
 const setPath = (o: any, p: string, v: any) => { const c = structuredClone(o || {}); const ks = p.split("."); let t = c; ks.slice(0, -1).forEach((k) => { t[k] = t[k] && typeof t[k] === "object" ? t[k] : {}; t = t[k]; }); t[ks[ks.length - 1]] = v; return c; };
-
-async function toWebp(file: File): Promise<Blob> {
-  if (!file.type.startsWith("image/")) return file;
-  const bmp = await createImageBitmap(file);
-  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
-  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-  return new Promise((r) => c.toBlob((b) => r(b || file), "image/webp", 0.82));
-}
 
 export default function Editor() {
   const { id } = useParams();
@@ -42,6 +34,8 @@ export default function Editor() {
   const latest = useRef({ data, title });
   latest.current = { data, title };
   const [busy, setBusy] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const mediaLock = useRef(false);
   const [loadError, setLoadError] = useState("");
   const load = () => api(`/api/invitations/${id}`).then((r) => { setD(r); setData(r.invitation.data_json); setTitle(r.invitation.title); setLoadError(""); });
   useEffect(() => {
@@ -81,9 +75,13 @@ export default function Editor() {
   };
   const upload = async (file: File) => {
     if (d?.invitation?.entitlement_status !== "active") throw new Error("Unggah foto tersedia setelah pembayaran terverifikasi.");
-    const blob = await toWebp(file);
-    const r = await api(`/api/invitations/${id}/media`, { raw: blob, contentType: blob.type || "application/octet-stream" });
-    return r.url as string;
+    if (mediaLock.current) throw new Error("Tunggu unggahan sebelumnya selesai.");
+    mediaLock.current = true; setMediaBusy(true);
+    try {
+      const blob = await optimizeImage(file);
+      const r = await api(`/api/invitations/${id}/media`, { raw: blob, contentType: "image/webp" });
+      return r.url as string;
+    } finally { mediaLock.current = false; setMediaBusy(false); }
   };
   const preview = useMemo(() => {
     if (!data || !d) return null;
@@ -105,6 +103,7 @@ export default function Editor() {
     <div className="grid min-h-screen lg:grid-cols-[minmax(380px,520px)_1fr]">
       <div className="h-screen overflow-y-auto border-r border-ink/10 bg-porcelain/80 p-6">
         <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm text-stone hover:text-ink"><ArrowLeft size={16} />Dasbor</Link>
+        <fieldset disabled={mediaBusy} className="min-w-0">
         <input className="mt-4 w-full bg-transparent font-display text-4xl outline-none" value={title} onChange={(e) => { latest.current.title = e.target.value; setTitle(e.target.value); setStatus("Belum disimpan"); }} onBlur={() => save()} data-testid="editor-title" />
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <span className="rounded-full bg-mist px-3 py-1" data-testid="editor-save-status">{status}</span>
@@ -139,6 +138,8 @@ export default function Editor() {
           {inv.music_upload ? <label className="block"><span className="label">Musik (MP3, maks. 8 MB)</span><FilePick disabled={inv.entitlement_status !== "active"} accept="audio/mpeg" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const r = await api(`/api/invitations/${id}/media`, { raw: f, contentType: "audio/mpeg" }); change(setPath(data, "music.src", r.url)); } catch (x: any) { setMsg(x.message); } }} data-testid="field-music-upload" /></label> : <p className="text-sm text-stone">Unggah musik sendiri tersedia di paket Story.</p>}
         </Block>
         <Block title="Bagian opsional">{SECTIONS.map(([k, l]) => <label key={k} className="flex items-center gap-3"><input type="checkbox" checked={get(data, `sections.${k}`) !== false} onChange={(e) => change(setPath(data, `sections.${k}`, e.target.checked))} data-testid={`section-toggle-${k}`} />{l}</label>)}</Block>
+        </fieldset>
+        {mediaBusy && <p role="status" className="mt-3 text-sm text-stone">Mengoptimalkan dan mengunggah foto…</p>}
       </div>
       <div className="sticky top-0 hidden h-screen items-center justify-center p-8 lg:flex">
         <div className="phone w-[390px]"><InvitationFrame key={frameKey} src={`/api/render/draft/${id}?pt=${d.preview_token}`} title="Pratinjau langsung" data={preview} className="h-[760px] w-full bg-white" testId="editor-preview" /></div>
@@ -155,8 +156,8 @@ function ImageField({ label, value, onUpload, onChange, testId }: { label: strin
   const [err, setErr] = useState("");
   return (
     <div><span className="label">{label}</span><div className="flex items-center gap-3">{value && <img src={apiUrl(value)} alt="" className="h-16 w-16 rounded-xl object-cover" />}
-      <FilePick accept="image/*" className="text-sm" data-testid={`upload-${testId}`} onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; setErr(""); try { onChange(await onUpload(f)); } catch (x: any) { setErr(x.message); } }} />
-      {value && <button type="button" className="text-xs text-ember" onClick={() => onChange("")}>Hapus</button>}</div>{err && <p className="mt-1 text-xs text-ember">{err}</p>}</div>
+      <FilePick accept="image/jpeg,image/png,image/webp" className="text-sm" data-testid={`upload-${testId}`} onChange={async (e) => { const f = e.target.files?.[0]; e.currentTarget.value = ""; if (!f) return; setErr(""); try { onChange(await onUpload(f)); } catch (x: any) { setErr(x.message); } }} />
+      {value && <button type="button" className="text-xs text-ember" onClick={() => onChange("")}>Hapus</button>}</div><p className="mt-1 text-xs text-stone">JPG, PNG, WebP · otomatis dikompres hingga maks. 1 MB.</p>{err && <p role="alert" className="mt-1 text-xs text-ember">{err}</p>}</div>
   );
 }
 
@@ -175,3 +176,4 @@ function ListEditor({ items, cfg, onChange, upload, testId }: { items: any[]; cf
     </div>
   );
 }
+

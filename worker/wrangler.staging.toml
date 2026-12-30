@@ -1,0 +1,46 @@
+name = "ryneinvite-staging"
+account_id = "3723b0774744ad704a7aa73e5560ccbd"
+workers_dev = true
+preview_urls = false
+main = "build/worker/shim.mjs"
+compatibility_date = "2025-09-01"
+
+[build]
+command = "worker-build --release"
+watch_dir = ["src"]
+
+[assets]
+directory = "../frontend/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[vars]
+# Dedicated staging origin. Change only when the staging hostname changes.
+PUBLIC_ORIGIN = "https://ryneinvite-staging.ryneproject.workers.dev"
+RUNTIME_ORIGIN = "https://ryneinvite-staging.ryneproject.workers.dev"
+DOKU_ENV = "sandbox"
+DOKU_SANDBOX_ENABLED = "false"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ryneinvite-staging-db"
+database_id = "bf471bea-20c1-42e8-a9c5-f13ee1fcddce"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "PRIVATE"
+bucket_name = "ryneinvite-staging-private"
+
+[[r2_buckets]]
+binding = "PUBLIC"
+bucket_name = "ryneinvite-staging-public"
+
+[[ratelimits]]
+name = "RL"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
+
+[observability]
+enabled = true
+

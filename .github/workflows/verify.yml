@@ -104,3 +104,22 @@ jobs:
       - if: always()
         run: cargo audit
         working-directory: worker
+
+  image-optimizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install -g yarn@1.22.22
+      - run: yarn install --frozen-lockfile --non-interactive
+        working-directory: frontend
+      - run: yarn tsc src/lib/optimizeImage.ts --target es2020 --module es2020 --lib ES2020,DOM --skipLibCheck --outDir /tmp/ryne-photo-test
+        working-directory: frontend
+      - run: pip install 'playwright>=1.50,<2' && python -m playwright install --with-deps chromium
+      - run: python tests/test_image_optimizer.py /tmp/ryne-photo-test/optimizeImage.js

@@ -60,3 +60,29 @@ python tests/test_template_packs.py
 ```
 
 This produces three master ZIPs in `templates/dist/masters/` and nine theme asset ZIPs in `templates/dist/themes/`. These files are for admin, not customer downloads. In the staging Studio, import a master, inspect the validation report and preview it, approve it, then import and publish its themes. Repeat for the remaining masters. Verify each published template on phone/desktop. The local-only seed script requires an explicitly approved development admin and review opt-in; it never creates an admin by registering an email. Do not run it on production.
+
+
+## 5. Dedicated RyneInvite staging deployment
+
+The staging infrastructure has been provisioned in the dedicated Ryneproject Cloudflare account. The separate `worker/wrangler.staging.toml` binds the staging database (DB) and two private R2 buckets (PRIVATE and PUBLIC). The liveness endpoint is `/api/health`. The intended staging hostname is `https://ryneinvite-staging.ryneproject.workers.dev`; it is not a functional URL until the Worker has actually been deployed.
+
+The GitHub Actions workflow **Deploy RyneInvite staging** uses only main, after a successful Verify RyneInvite push run, or via an explicit manual dispatch from main. It builds the Rust Worker and React assets, dry-runs the package, applies D1 migrations to staging only, deploys, and runs HTTP smoke checks. No production resource or payment credentials are used. Deployments are serialized; stale main revisions are rejected.
+
+One-time configuration in GitHub Settings → Environments → staging:
+- `CLOUDFLARE_API_TOKEN`: scoped to the Ryneproject account only. Allow the required Workers Scripts edit, D1 edit, R2 bucket read (for provisioning/binding checks), and account read permissions; verify against the actual Wrangler authorization errors. Never use a global API key.
+- `RYNE_STAGING_SIGNING_KEY`: a distinct random 32-byte (64 hexadecimal character) value generated locally with `openssl rand -hex 32`. Use GitHub's secret input, never chat or source code. Keep the same value across ordinary deployments.
+
+Cloudflare Workers Static Assets serves the React build. The photo optimizer uses client-side canvas WebP compression and enforces a 1 MiB cap; the Rust endpoint independently enforces the same cap. Admin ZIP files and original master assets keep their existing validation and are not recompressed. Uploads still pass through the Worker to private R2: presigned direct PUT is not active. Only roll it out after reservation, expiry, replay/overwrite protections, CORS and real-bucket tests are in place. Do not expose either bucket with r2.dev.
+
+The database initially has no catalog entries until the reviewed master/theme packages are imported via the admin Studio; this is intentional. Google sign-in, administrator bootstrap, and DOKU sandbox tests are separate steps. For testing paid features before DOKU, use the authorized admin grant flow rather than faking payment success. The staging URL is public: use fictional customer and guest data only. Do not sell using this endpoint.
+
+### Manual staging acceptance checklist
+- Homepage, package prices and categories render; catalogue populates after master/theme import.
+- Register/login and log out; normal users cannot access admin routes.
+- Essential cannot access premium templates; each entitlement yields one invitation.
+- Grant a test entitlement from a verified superadmin; create draft, edit, save, and refresh.
+- Upload JPG/PNG/WebP; verify output is WebP <= 1 MiB with transparency preserved. Rejected or unreferenced images stay private.
+- Preview and publish; share link and repeat guest opens; RSVP and wishes; unpublish revokes access.
+- Verify mobile/desktop and reduced motion.
+- Verify DOKU disabled until sandbox credentials and notification URL are installed; real payment remains disabled.
+- Measure CPU and request/error counts for login, template import, media and public invitations before relying on Workers Free.

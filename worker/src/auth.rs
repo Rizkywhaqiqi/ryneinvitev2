@@ -18,21 +18,51 @@ impl User {
     pub fn is_admin(&self) -> bool { self.role == "superadmin" }
 }
 
-pub fn hash_password(pw: &str) -> String {
-    let salt = rand_bytes(16);
-    let mut out = [0u8; 32];
-    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(pw.as_bytes(), &salt, ITER, &mut out);
-    format!("pbkdf2_sha256${}${}${}", ITER, B64.encode(salt), B64.encode(out))
+// Use the platform's native WebCrypto implementation rather than running
+// 100,000 SHA-256 rounds in WASM. Preserve the stored hash format and cost.
+async fn password_bits(pw: &str, salt: &[u8]) -> Result<Vec<u8>> {
+    use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    fn failure(_: JsValue) -> Error { Error::RustError("Password derivation unavailable".into()) }
+    async fn call(subtle: &JsValue, method: &str, args: &Array) -> Result<JsValue> {
+        let f = Reflect::get(subtle, &JsValue::from_str(method)).map_err(failure)?
+            .dyn_into::<Function>().map_err(failure)?;
+        let promise = f.apply(subtle, args).map_err(failure)?.dyn_into::<Promise>().map_err(failure)?;
+        JsFuture::from(promise).await.map_err(failure)
+    }
+    let crypto = Reflect::get(&js_sys::global(), &JsValue::from_str("crypto")).map_err(failure)?;
+    let subtle = Reflect::get(&crypto, &JsValue::from_str("subtle")).map_err(failure)?;
+    let usage = Array::new(); usage.push(&JsValue::from_str("deriveBits"));
+    let args = Array::new();
+    args.push(&JsValue::from_str("raw")); args.push(&Uint8Array::from(pw.as_bytes()));
+    args.push(&JsValue::from_str("PBKDF2")); args.push(&JsValue::FALSE); args.push(&usage);
+    let key = call(&subtle, "importKey", &args).await?;
+    let alg = Object::new();
+    Reflect::set(&alg, &JsValue::from_str("name"), &JsValue::from_str("PBKDF2")).map_err(failure)?;
+    Reflect::set(&alg, &JsValue::from_str("hash"), &JsValue::from_str("SHA-256")).map_err(failure)?;
+    Reflect::set(&alg, &JsValue::from_str("salt"), &Uint8Array::from(salt)).map_err(failure)?;
+    Reflect::set(&alg, &JsValue::from_str("iterations"), &JsValue::from_f64(ITER as f64)).map_err(failure)?;
+    let args = Array::new();
+    args.push(&alg); args.push(&key); args.push(&JsValue::from_f64(256.0));
+    let result = Uint8Array::new(&call(&subtle, "deriveBits", &args).await?).to_vec();
+    if result.len() != 32 { return Err(Error::RustError("Invalid password hash size".into())); }
+    Ok(result)
 }
-pub fn verify_password(pw: &str, stored: &str) -> bool {
+
+pub async fn hash_password(pw: &str) -> Result<String> {
+    let salt = rand_bytes(16);
+    let out = password_bits(pw, &salt).await?;
+    Ok(format!("pbkdf2_sha256${}${}${}", ITER, B64.encode(salt), B64.encode(out)))
+}
+pub async fn verify_password(pw: &str, stored: &str) -> Result<bool> {
     let p: Vec<&str> = stored.split('$').collect();
-    if p.len() != 4 || p[0] != "pbkdf2_sha256" { return false; }
+    if p.len() != 4 || p[0] != "pbkdf2_sha256" { return Ok(false); }
     let iter: u32 = p[1].parse().unwrap_or(0);
-    let (Ok(salt), Ok(hash)) = (B64.decode(p[2]), B64.decode(p[3])) else { return false };
-    if iter != ITER || salt.len() != 16 || hash.len() != 32 { return false; }
-    let mut out = vec![0u8; hash.len()];
-    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(pw.as_bytes(), &salt, iter, &mut out);
-    constant_eq(&out, &hash)
+    let (Ok(salt), Ok(hash)) = (B64.decode(p[2]), B64.decode(p[3])) else { return Ok(false) };
+    if iter != ITER || salt.len() != 16 || hash.len() != 32 { return Ok(false); }
+    let out = password_bits(pw, &salt).await?;
+    Ok(constant_eq(&out, &hash))
 }
 
 pub(crate) fn cookie(req: &Request, name: &str) -> Option<String> {
@@ -133,7 +163,7 @@ pub async fn register(mut req: Request, ctx: Ctx) -> Result<Response> {
     let now = now_iso();
     d.batch(vec![
         stmt(&d, "INSERT INTO users (id, email, name, password_hash, role, referred_by, created_at) VALUES (?,?,?,?,?,?,?)",
-            &[s(&id), s(&email), s(name), s(&hash_password(&body.password)), s(role), os(referrer.as_deref()), s(&now)])?,
+            &[s(&id), s(&email), s(name), s(&hash_password(&body.password).await?), s(role), os(referrer.as_deref()), s(&now)])?,
         stmt(&d, "INSERT INTO referral_codes (user_id, code, created_at) VALUES (?,?,?)", &[s(&id), s(&rand_code(7)), s(&now)])?,
     ]).await?;
     audit(&ctx.env, Some(&id), "auth.register", &id, json!({ "role": role }), &ip).await;
@@ -156,7 +186,7 @@ pub async fn login(mut req: Request, ctx: Ctx) -> Result<Response> {
     if fails >= 10 { return err(429, "Akun dikunci sementara karena terlalu banyak percobaan gagal."); }
     let row = q_one(&d, "SELECT id, email, name, role, status, password_hash FROM users WHERE email = ?", &[s(&email)]).await?;
     match row {
-        Some(r) if vs(&r, "status") == "active" && verify_password(&body.password, &vs(&r, "password_hash")) => {
+        Some(r) if vs(&r, "status") == "active" && verify_password(&body.password, &vs(&r, "password_hash")).await? => {
             let id = vs(&r, "id");
             create_session(&ctx.env, &id, json!({ "id": id, "email": vs(&r, "email"), "name": vs(&r, "name"), "role": vs(&r, "role") })).await
         }
@@ -205,12 +235,13 @@ pub async fn update_profile(mut req: Request, ctx: Ctx) -> Result<Response> {
     if let (Some(cur), Some(newp)) = (body.current_password, body.new_password) {
         if newp.len() < 8 || newp.len() > 128 || cur.len() > 128 { return err(400, "Kata sandi baru minimal 8 karakter"); }
         let row = q_one(&d, "SELECT password_hash FROM users WHERE id = ?", &[s(&u.id)]).await?.unwrap_or(Value::Null);
-        if !verify_password(&cur, &vs(&row, "password_hash")) { return err(400, "Kata sandi saat ini salah"); }
+        if !verify_password(&cur, &vs(&row, "password_hash")).await? { return err(400, "Kata sandi saat ini salah"); }
         d.batch(vec![
-            stmt(&d, "UPDATE users SET password_hash = ? WHERE id = ?", &[s(&hash_password(&newp)), s(&u.id)])?,
+            stmt(&d, "UPDATE users SET password_hash = ? WHERE id = ?", &[s(&hash_password(&newp).await?), s(&u.id)])?,
             stmt(&d, "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND csrf <> ?", &[n(now_ms()), s(&u.id), s(&u.csrf)])?,
         ]).await?;
         audit(&ctx.env, Some(&u.id), "auth.password_changed", &u.id, json!({}), &client_ip(&req)).await;
     }
     ok(json!({ "ok": true }))
 }
+

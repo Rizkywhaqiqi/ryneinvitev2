@@ -66,6 +66,9 @@ check("ownership enforced", other.req("GET", f"/api/invitations/{inv2['id']}").s
 # Fixture: synthetic 1x1 PNG, no personal media.
 png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1k0AAAAASUVORK5CYII=")
 check("unpaid cannot upload",cust.req("POST",f"/api/invitations/{inv['id']}/media",content=png).status_code==402)
+oversize = png + b"\0" * (1024 * 1024)
+check("photo limit rejects over 1 MiB",cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=oversize,headers={"content-type":"image/png"}).status_code==413)
+check("forged audio type cannot bypass photo limit",cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=oversize,headers={"content-type":"audio/mpeg"}).status_code==413)
 media = cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=png).json()
 media_url=media["url"]
 check("draft media not anonymous",httpx.get(API+media_url).status_code==404)
@@ -131,3 +134,4 @@ ok = sum(1 for r in results if r[1]); print(f"\n{ok}/{len(results)} passed")
 report=pathlib.Path(os.environ.get("RYNE_TEST_REPORT","test_reports/worker_e2e.json")); report.parent.mkdir(parents=True,exist_ok=True)
 report.write_text(json.dumps([{"test": n, "passed": p, "info": str(i)} for n, p, i in results],indent=2))
 raise SystemExit(0 if ok == len(results) else 1)
+

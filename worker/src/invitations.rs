@@ -197,10 +197,16 @@ pub async fn upload_media(mut req: Request, ctx: Ctx) -> Result<Response> {
     if vs(&inv,"entitlement_status") != "active" { return err(402,"Unggah media tersedia setelah pembayaran terverifikasi"); }
     if voi(&inv,"active_until").is_some_and(|v| v <= now_ms()) { return err(403,"Masa aktif berakhir"); }
     if rate_limited(&ctx.env,&format!("upload:{}",u.id)).await { return err(429,"Terlalu banyak unggahan"); }
-    let bytes = guard!(bounded_body(&mut req, 8 * 1024 * 1024).await);
+    // Bound photo uploads before buffering; callers without a type get the photo limit.
+    // A caller claiming audio still must pass the content sniff and actual-kind size limit.
+    let claimed = req.headers().get("content-type")?.unwrap_or_default();
+    let audio_claim = claimed.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("audio/mpeg");
+    if audio_claim && vi(&inv, "music_upload") == 0 { return err(403, "Paket ini belum mendukung unggah musik sendiri"); }
+    let request_limit = if audio_claim { 8 * 1024 * 1024 } else { 1024 * 1024 };
+    let bytes = guard!(bounded_body(&mut req, request_limit).await);
     let (kind, ct) = if let Some(ct) = sniff_image(&bytes) { ("image", ct) } else if sniff_audio(&bytes) { ("audio", "audio/mpeg") } else { return err(415, "Format berkas harus WebP, JPEG, PNG, atau MP3") };
-    let max = if kind == "image" { 4 * 1024 * 1024 } else { 8 * 1024 * 1024 };
-    if bytes.len() > max { return err(413, if kind == "image" { "Ukuran foto maksimal 4 MB" } else { "Ukuran musik maksimal 8 MB" }); }
+    let max = if kind == "image" { 1024 * 1024 } else { 8 * 1024 * 1024 };
+    if bytes.len() > max { return err(413, if kind == "image" { "Ukuran foto maksimal 1 MB" } else { "Ukuran musik maksimal 8 MB" }); }
     if kind == "audio" && vi(&inv, "music_upload") == 0 { return err(403, "Paket ini belum mendukung unggah musik sendiri"); }
     let usage = q_one(&d, "SELECT COALESCE(SUM(CASE WHEN kind = 'image' THEN 1 ELSE 0 END),0) AS c, COALESCE(SUM(bytes),0) AS b FROM invitation_media WHERE invitation_id = ?", &[s(&id)]).await?.unwrap_or(json!({}));
     if kind == "image" { if let Some(limit) = voi(&inv, "gallery_limit") { if vi(&usage, "c") >= limit { return err(403, "Batas jumlah foto paket ini telah tercapai"); } } }
@@ -376,3 +382,4 @@ pub async fn list_wishes(_req: Request, ctx: Ctx) -> Result<Response> {
     r.headers_mut().set("cache-control", "no-store")?;
     Ok(r)
 }
+
