@@ -1,6 +1,7 @@
 mod admin;
 mod auth;
 mod catalog;
+mod customer_data;
 mod doku;
 mod importer;
 mod invitations;

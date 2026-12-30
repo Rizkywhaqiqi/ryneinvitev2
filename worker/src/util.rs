@@ -109,7 +109,6 @@ pub fn var(env: &Env, k: &str) -> String {
 
 pub fn client_ip(req: &Request) -> String {
     req.headers().get("cf-connecting-ip").ok().flatten()
-        .or_else(|| req.headers().get("x-forwarded-for").ok().flatten())
         .unwrap_or_default()
 }
 
@@ -236,4 +235,25 @@ pub fn slugify(x: &str) -> String {
         if c.is_ascii_alphanumeric() { out.push(c); } else if !out.ends_with('-') && !out.is_empty() { out.push('-'); }
     }
     out.trim_matches('-').chars().take(40).collect()
+}
+
+pub async fn bounded_body(req: &mut Request, max: usize) -> Guarded<Vec<u8>> {
+    use futures_util::StreamExt;
+    if req.headers().get("content-length").ok().flatten().and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n > max) {
+        return Err(fail(413, "Ukuran permintaan terlalu besar"));
+    }
+    let stream = req.stream().map_err(|_| fail(400, "Body permintaan tidak valid"))?;
+    futures_util::pin_mut!(stream);
+    let mut out = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| fail(400, "Body permintaan tidak valid"))?;
+        if chunk.len() > max.saturating_sub(out.len()) { return Err(fail(413, "Ukuran permintaan terlalu besar")); }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+pub async fn bounded_json<T: serde::de::DeserializeOwned>(req: &mut Request) -> Guarded<T> {
+    let bytes = bounded_body(req, 128 * 1024).await?;
+    serde_json::from_slice(&bytes).map_err(|_| fail(400, "Data tidak valid"))
 }

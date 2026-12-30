@@ -67,7 +67,7 @@ function Create() {
   const [theme, setTheme] = useState(sp.get("template") || "");
   const [title, setTitle] = useState("");
   const [err, setErr] = useState("");
-  useEffect(() => { api("/api/me/entitlements").then((r) => { const free = r.items.filter((e: any) => !e.invitation_id); setEnts(free); if (free[0]) setEnt(free[0].id); }); }, []);
+  useEffect(() => { api("/api/me/entitlements").then((r) => { const free = r.items.filter((e: any) => !e.invitation_id); setEnts(free); if (free[0]) setEnt(free.find((e: any) => e.id === sp.get("entitlement"))?.id || free[0].id); }); }, []);
   const sel = ents.find((e) => e.id === ent);
   const allowed = catalog.filter((c) => sel && c.collection_rank <= PACKAGE_RANK[sel.package_code]);
   const create = async () => { setErr(""); try { const r = await api("/api/invitations", { body: { entitlement_id: ent, theme_slug: theme, title } }); nav(`/editor/${r.id}`); } catch (e: any) { setErr(e.message); } };
@@ -78,7 +78,7 @@ function Create() {
       <label><span className="label">Judul undangan</span><input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contoh: Pernikahan Raka & Sekar" data-testid="create-title" /></label>
       <div><span className="label">Template (sesuai paket)</span><div className="grid grid-cols-3 gap-3 md:grid-cols-6">{allowed.map((c) => <button key={c.slug} onClick={() => setTheme(c.slug)} data-testid={`create-theme-${c.slug}`} className={`rounded-2xl p-1 text-left ${theme === c.slug ? "ring-2 ring-ember" : ""}`}><img src={apiUrl(c.thumbnail_url)} alt="" className="aspect-[3/4] w-full rounded-xl object-cover" /><p className="mt-1 text-xs">{c.name}</p></button>)}</div></div>
       {err && <p className="text-sm text-ember" data-testid="create-error">{err}</p>}
-      <button className="btn-primary justify-self-start" disabled={!ent || !theme} onClick={create} data-testid="create-submit">Buat & Mulai Personalisasi</button>
+      <button className="btn-primary justify-self-start" disabled={!ent || !allowed.some((c) => c.slug === theme)} onClick={create} data-testid="create-submit">Buat & Mulai Personalisasi</button>
     </div>
   );
 }
@@ -96,10 +96,23 @@ function Referral() {
 
 function Orders() {
   const [items, setItems] = useState<any[]>([]);
-  useEffect(() => { api("/api/me/orders").then((r) => setItems(r.items)); }, []);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const load = () => api("/api/me/orders").then((r) => { setItems(r.items); setError(""); }).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, []);
+  const pay = async (id: string) => {
+    setBusy(id); setError("");
+    try {
+      const r = await api<{ payment_url: string }>(`/api/orders/${id}/pay`, { method: "POST" });
+      location.assign(r.payment_url);
+    } catch(e: any) { setError(e.message); } finally { setBusy(""); }
+  };
   return (
-    <div className="glass overflow-x-auto p-2"><table className="w-full min-w-[560px] text-sm" data-testid="orders-table"><thead><tr className="text-left text-stone"><th className="p-3 font-normal">Invoice</th><th className="p-3 font-normal">Paket</th><th className="p-3 font-normal">Total</th><th className="p-3 font-normal">Status</th><th className="p-3 font-normal">Tanggal</th></tr></thead>
-      <tbody>{items.map((o) => <tr key={o.id} className="border-t border-ink/10"><td className="p-3">{o.invoice_number}</td><td className="p-3 capitalize">{o.package_code}</td><td className="p-3">{rupiah(o.total)}</td><td className="p-3">{o.status === "pending" && o.expires_at < Date.now() ? "Kedaluwarsa" : STATUS[o.status]}</td><td className="p-3">{dateID(o.created_at)}</td></tr>)}</tbody></table>
+    <div className="glass overflow-x-auto p-2">
+      <div className="flex justify-between p-3"><span className="text-sm text-stone">Status pembayaran diperbarui setelah verifikasi server.</span><button className="btn-ghost" onClick={load}>Perbarui status</button></div>
+      {error && <p className="p-3 text-ember" role="alert">{error}</p>}
+      <table className="w-full min-w-[560px] text-sm" data-testid="orders-table"><thead><tr className="text-left text-stone"><th className="p-3 font-normal">Invoice</th><th className="p-3 font-normal">Paket</th><th className="p-3 font-normal">Total</th><th className="p-3 font-normal">Status</th><th className="p-3 font-normal">Tanggal</th><th className="p-3 font-normal">Tindakan</th></tr></thead>
+      <tbody>{items.map((o) => <tr key={o.id} className="border-t border-ink/10"><td className="p-3">{o.invoice_number}</td><td className="p-3 capitalize">{o.package_code}</td><td className="p-3">{rupiah(o.total)}</td><td className="p-3">{o.status === "pending" && o.expires_at < Date.now() ? "Kedaluwarsa" : STATUS[o.status]}</td><td className="p-3">{dateID(o.created_at)}</td><td className="p-3">{o.status === "pending" && o.expires_at > Date.now() ? <button className="btn-ghost" disabled={!!busy} onClick={() => pay(o.id)}>Lanjut bayar</button> : o.status === "pending" ? <Link className="underline" to="/harga">Pesan ulang</Link> : null}</td></tr>)}</tbody></table>
       {!items.length && <p className="p-6 text-stone">Belum ada pembelian.</p>}</div>
   );
 }

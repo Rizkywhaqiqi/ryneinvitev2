@@ -114,7 +114,7 @@ pub(crate) fn valid_email(e: &str) -> bool {
 pub async fn register(mut req: Request, ctx: Ctx) -> Result<Response> {
     let ip = client_ip(&req);
     if rate_limited(&ctx.env, &format!("auth:{}", ip)).await { return err(429, "Terlalu banyak percobaan. Coba lagi nanti."); }
-    let Ok(body) = req.json::<RegisterIn>().await else { return err(400, "Data tidak valid") };
+    let body = crate::guard!(bounded_json::<RegisterIn>(&mut req).await);
     let email = body.email.trim().to_lowercase();
     if !valid_email(&email) { return err(400, "Email tidak valid"); }
     if body.password.len() < 8 || body.password.len() > 128 { return err(400, "Kata sandi minimal 8 karakter"); }
@@ -146,7 +146,7 @@ struct LoginIn { email: String, password: String }
 pub async fn login(mut req: Request, ctx: Ctx) -> Result<Response> {
     let ip = client_ip(&req);
     if rate_limited(&ctx.env, &format!("auth:{}", ip)).await { return err(429, "Terlalu banyak percobaan. Coba lagi nanti."); }
-    let Ok(body) = req.json::<LoginIn>().await else { return err(400, "Data tidak valid") };
+    let body = crate::guard!(bounded_json::<LoginIn>(&mut req).await);
     let email = body.email.trim().to_lowercase();
     if !valid_email(&email) || body.password.len() > 128 { return err(401, "Email atau kata sandi salah"); }
     let d = db(&ctx.env)?;
@@ -197,7 +197,7 @@ struct ProfileIn { name: Option<String>, phone: Option<String>, current_password
 
 pub async fn update_profile(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = crate::guard!(require_user(&req, &ctx.env).await);
-    let Ok(body) = req.json::<ProfileIn>().await else { return err(400, "Data tidak valid") };
+    let body = crate::guard!(bounded_json::<ProfileIn>(&mut req).await);
     let d = db(&ctx.env)?;
     if let Some(name) = body.name.as_deref().map(str::trim).filter(|x| !x.is_empty() && x.len() <= 80) {
         exec(&d, "UPDATE users SET name = ?, phone = ? WHERE id = ?", &[s(name), os(body.phone.as_deref()), s(&u.id)]).await?;

@@ -104,7 +104,7 @@ pub async fn notification(mut req: Request, ctx: Ctx) -> Result<Response> {
     let Some(c) = config(&ctx.env) else { return unavailable() };
     let (client,id,ts,sig) = (header(req.headers(),"client-id"),header(req.headers(),"request-id"),header(req.headers(),"request-timestamp"),header(req.headers(),"signature"));
     if client != c.client || id.is_empty() || id.len()>128 || ts.is_empty() || ts.len()>40 { return err(401,"Not authorized"); }
-    let bytes = req.bytes().await?;
+    let bytes = crate::guard!(bounded_body(&mut req, 128 * 1024).await);
     if bytes.len()>64*1024 { return err(413,"Too large"); }
     if !constant_eq(sig.as_bytes(),signature(&client,&id,"Request-Timestamp",&ts,WEBHOOK,&bytes,&c.key).as_bytes()) { return err(401,"Not authorized"); }
     let when = js_sys::Date::parse(&ts);

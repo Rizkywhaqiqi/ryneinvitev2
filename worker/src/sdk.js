@@ -2,6 +2,8 @@
   "use strict";
   var boot = window.__RYNE__ || {};
   var parentOrigin = boot.parentOrigin || "*";
+  var bridge = new URLSearchParams(window.location.search).get("bridge") || "";
+  var channel = window.parent !== window && bridge ? new MessageChannel() : null;
   var listeners = { data: [], theme: [], guest: [], ready: [] };
   var pending = {};
   var seq = 0;
@@ -158,11 +160,11 @@
     bind: function (root) { bindScope(root || document, Ryne.data, Ryne.data); },
     action: function (name, payload) {
       if (ACTIONS.indexOf(name) < 0) return Promise.reject(new Error("Aksi tidak diizinkan: " + name));
-      if (window.parent === window) return Promise.reject(new Error("Tidak ada aplikasi induk"));
+      if (!channel) return Promise.reject(new Error("Tidak ada aplikasi induk"));
       var id = "a" + (++seq);
       return new Promise(function (resolve, reject) {
         pending[id] = { resolve: resolve, reject: reject };
-        window.parent.postMessage({ ns: "ryne", v: 1, type: "action", id: id, name: name, payload: payload || {} }, parentOrigin);
+        channel.port1.postMessage({ ns: "ryne", v: 1, type: "action", id: id, name: name, payload: payload || {} });
         setTimeout(function () { if (pending[id]) { pending[id].reject(new Error("Waktu habis")); delete pending[id]; } }, 15000);
       });
     },
@@ -176,8 +178,7 @@
     }
   };
 
-  window.addEventListener("message", function (ev) {
-    if (ev.source !== window.parent) return;
+  if (channel) channel.port1.onmessage = function (ev) {
     var m = ev.data;
     if (!m || m.ns !== "ryne" || m.v !== 1) return;
     if (m.type === "result" && pending[m.id]) {
@@ -197,7 +198,7 @@
         el.style.outline = el.getAttribute("data-ryne-slot") === m.slot ? "2px dashed #ff5a36" : "";
       });
     }
-  });
+  };
 
   window.Ryne = Ryne;
   document.addEventListener("DOMContentLoaded", function () {
@@ -206,7 +207,7 @@
     applyTheme(Ryne.theme, Ryne.assets);
     Ryne.bind();
     Ryne._ready = true;
+    if (channel) window.parent.postMessage({ ns: "ryne", v: 1, type: "loaded", bridge: bridge }, parentOrigin, [channel.port2]);
     emit("ready", Ryne.data);
-    if (window.parent !== window) window.parent.postMessage({ ns: "ryne", v: 1, type: "loaded" }, parentOrigin);
   });
 })();

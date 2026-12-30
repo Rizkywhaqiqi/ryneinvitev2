@@ -34,6 +34,7 @@ pub fn extract(bytes: &[u8], allowed_ext: &[&str]) -> std::result::Result<Extrac
         if !has_root_manifest && !firsts.is_empty() && firsts.iter().all(|f| *f == firsts[0]) { format!("{}/", firsts[0]) } else { String::new() }
     };
     let mut out = Extracted { files: vec![], total: 0, findings: vec![] };
+    let mut seen = std::collections::HashSet::new();
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|_| "Entri ZIP rusak".to_string())?;
         let raw = f.name().to_string();
@@ -45,6 +46,7 @@ pub fn extract(bytes: &[u8], allowed_ext: &[&str]) -> std::result::Result<Extrac
         let path = raw.strip_prefix(&prefix).unwrap_or(&raw).to_string();
         if path.split('/').any(|seg| seg.starts_with('.')) { return Err(format!("Berkas tersembunyi tidak diizinkan: {}", path)); }
         if !path.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)) { return Err(format!("Nama berkas tidak valid: {}", path)); }
+        if !seen.insert(path.to_ascii_lowercase()) { return Err(format!("Nama berkas duplikat: {}", path)); }
         let e = ext(&path);
         if !allowed_ext.contains(&e.as_str()) { return Err(format!("Jenis berkas tidak diizinkan: {}", path)); }
         if f.size() > MAX_FILE { return Err(format!("Berkas terlalu besar: {}", path)); }
@@ -83,7 +85,7 @@ fn external_urls(text: &str) -> Vec<String> {
 
 fn validate_content(path: &str, e: &str, buf: &[u8], findings: &mut Vec<Value>) -> std::result::Result<(), String> {
     match e {
-        "webp" | "png" | "jpg" | "jpeg" => { if sniff_image(buf).is_none() { return Err(format!("Isi gambar tidak sesuai ekstensi: {}", path)); } }
+        "webp" | "png" | "jpg" | "jpeg" => { if sniff_image(buf) != Some(content_type_for(path)) { return Err(format!("Isi gambar tidak sesuai ekstensi: {}", path)); } }
         "woff2" => { if buf.len() < 4 || &buf[0..4] != b"wOF2" { return Err(format!("Font tidak valid: {}", path)); } }
         "woff" => { if buf.len() < 4 || &buf[0..4] != b"wOFF" { return Err(format!("Font tidak valid: {}", path)); } }
         "mp3" => { if !sniff_audio(buf) { return Err(format!("Audio tidak valid: {}", path)); } }

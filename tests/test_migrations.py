@@ -39,6 +39,18 @@ class MigrationTests(unittest.TestCase):
         for p in sorted(MIGRATIONS.glob("000[34]*.sql")): c.executescript(p.read_text())
         return c
 
+    def test_security_guards_limits_and_atomic_pending_cap(self):
+        c=self.setup_pay()
+        c.executescript((MIGRATIONS/"0005_security_guards.sql").read_text())
+        self.assertEqual(c.execute("SELECT gallery_limit,storage_mb,active_days FROM packages WHERE code='essential'").fetchone(),(6,32,180))
+        self.assertIn("snapshot_key",[x[1] for x in c.execute("PRAGMA table_info(invitations)")])
+        for i in range(5):
+            c.execute("INSERT INTO orders(id,invoice_number,user_id,status,subtotal,discount_total,total,expires_at,created_at) VALUES(?,?, 'buyer','pending',79000,0,79000,9999999999999,'now')",(str(i),str(i)))
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"pending_order_limit"):
+            c.execute("INSERT INTO orders(id,invoice_number,user_id,status,subtotal,discount_total,total,expires_at,created_at) VALUES('six','six','buyer','pending',79000,0,79000,9999999999999,'now')")
+        c.execute("UPDATE orders SET expires_at=1 WHERE id='0'")
+        c.execute("INSERT INTO orders(id,invoice_number,user_id,status,subtotal,discount_total,total,expires_at,created_at) VALUES('six','six','buyer','pending',79000,0,79000,9999999999999,'now')")
+
     def test_success_once_and_entitlement(self):
         c=self.setup_pay(); paid_fixture(c)
         c.execute("UPDATE payments SET status='success' WHERE id='op'")

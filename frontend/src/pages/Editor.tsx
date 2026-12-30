@@ -38,13 +38,62 @@ export default function Editor() {
   const [msg, setMsg] = useState("");
   const [frameKey, setFrameKey] = useState(0);
   const timer = useRef<number | undefined>(undefined);
-  const load = () => api(`/api/invitations/${id}`).then((r) => { setD(r); setData(r.invitation.data_json); setTitle(r.invitation.title); });
-  useEffect(() => { load(); }, [id]);
-  const change = (next: any) => { setData(next); setStatus("Belum disimpan"); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => save(next), 1500); };
-  const save = async (payload = data) => { setStatus("Menyimpan…"); try { await api(`/api/invitations/${id}`, { method: "PUT", body: { title, data: payload } }); setStatus("Tersimpan"); } catch (e: any) { setStatus("Gagal menyimpan"); setMsg(e.message); } };
-  const act = async (path: string, ok: string) => { setMsg(""); try { await save(); await api(`/api/invitations/${id}/${path}`, { method: "POST" }); setMsg(ok); load(); } catch (e: any) { setMsg(e.message); } };
-  const upload = async (file: File) => { const blob = await toWebp(file); const r = await api(`/api/invitations/${id}/media`, { raw: blob, contentType: blob.type || "application/octet-stream" }); return r.url as string; };
-  const preview = useMemo(() => data && d ? { ...data, labels: d.labels, invitation: { id, slug: d.invitation.slug, title, category: d.invitation.category_code }, contract: "ryne.data@1" } : null, [data, d, title]);
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
+  const latest = useRef({ data, title });
+  latest.current = { data, title };
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const load = () => api(`/api/invitations/${id}`).then((r) => { setD(r); setData(r.invitation.data_json); setTitle(r.invitation.title); setLoadError(""); });
+  useEffect(() => {
+    load().catch((e) => setLoadError(e.message));
+    const refresh = window.setInterval(() => {
+      api(`/api/invitations/${id}`).then((r) => setD((prev: any) => prev ? { ...prev, preview_token: r.preview_token } : prev)).catch(() => {});
+    }, 20 * 60 * 1000);
+    return () => { window.clearTimeout(timer.current); window.clearInterval(refresh); };
+  }, [id]);
+  const save = (payload = latest.current.data, currentTitle = latest.current.title): Promise<boolean> => {
+    window.clearTimeout(timer.current);
+    setStatus("Menyimpan…");
+    const task = queue.current.catch(() => false).then(async () => {
+      try {
+        await api(`/api/invitations/${id}`, { method: "PUT", body: { title: currentTitle, data: payload } });
+        if (latest.current.data === payload && latest.current.title === currentTitle) setStatus("Tersimpan");
+        return true;
+      } catch (e: any) { setStatus("Gagal menyimpan"); setMsg(e.message); return false; }
+    });
+    queue.current = task;
+    return task;
+  };
+  const change = (next: any) => {
+    latest.current.data = next;
+    setData(next); setStatus("Belum disimpan");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => save(), 1500);
+  };
+  const act = async (path: string, ok: string) => {
+    if (busy) return;
+    setBusy(true); setMsg("");
+    try {
+      if (path === "publish" && !(await save())) return;
+      await api(`/api/invitations/${id}/${path}`, { method: "POST" });
+      setMsg(ok); await load();
+    } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
+  };
+  const upload = async (file: File) => {
+    if (d?.invitation?.entitlement_status !== "active") throw new Error("Unggah foto tersedia setelah pembayaran terverifikasi.");
+    const blob = await toWebp(file);
+    const r = await api(`/api/invitations/${id}/media`, { raw: blob, contentType: blob.type || "application/octet-stream" });
+    return r.url as string;
+  };
+  const preview = useMemo(() => {
+    if (!data || !d) return null;
+    const signed = (v: any): any => typeof v === "string" && v.startsWith("/api/pub/media/")
+      ? v + "?pt=" + encodeURIComponent(d.preview_token)
+      : Array.isArray(v) ? v.map(signed)
+      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, item]) => [k, signed(item)])) : v;
+    return signed({ ...data, labels: d.labels, invitation: { id, slug: d.invitation.slug, title, category: d.invitation.category_code }, contract: "ryne.data@1" });
+  }, [data, d, title, id]);
+  if (loadError) return <div className="p-12 text-center"><p>{loadError}</p><Link to="/dashboard" className="underline">Kembali ke dasbor</Link></div>;
   if (!d || !data) return <p className="p-24 text-center text-stone">Memuat editor…</p>;
   const inv = d.invitation;
   const rank = PACKAGE_RANK[inv.package_code];
@@ -56,22 +105,22 @@ export default function Editor() {
     <div className="grid min-h-screen lg:grid-cols-[minmax(380px,520px)_1fr]">
       <div className="h-screen overflow-y-auto border-r border-ink/10 bg-porcelain/80 p-6">
         <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm text-stone hover:text-ink"><ArrowLeft size={16} />Dasbor</Link>
-        <input className="mt-4 w-full bg-transparent font-display text-4xl outline-none" value={title} onChange={(e) => { setTitle(e.target.value); setStatus("Belum disimpan"); }} onBlur={() => save()} data-testid="editor-title" />
+        <input className="mt-4 w-full bg-transparent font-display text-4xl outline-none" value={title} onChange={(e) => { latest.current.title = e.target.value; setTitle(e.target.value); setStatus("Belum disimpan"); }} onBlur={() => save()} data-testid="editor-title" />
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <span className="rounded-full bg-mist px-3 py-1" data-testid="editor-save-status">{status}</span>
           <span className="rounded-full bg-mist px-3 py-1 capitalize">Paket {inv.package_code}</span>
           <span className="rounded-full bg-mist px-3 py-1" data-testid="editor-pub-status">{inv.status === "published" ? "Terbit" : inv.status === "draft" ? "Draf" : "Tidak terbit"}</span>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          <button className="btn-primary py-2.5" onClick={() => save()} data-testid="editor-save">Simpan</button>
-          <button className="btn-ember py-2.5" onClick={() => act("publish", "Undangan diterbitkan.")} data-testid="editor-publish">{inv.status === "published" ? "Perbarui terbitan" : "Terbitkan"}</button>
-          {inv.status === "published" && <><button className="btn-ghost py-2.5" onClick={() => act("unpublish", "Publikasi disembunyikan.")} data-testid="editor-unpublish">Sembunyikan</button><a className="btn-ghost py-2.5" href={`/u/${inv.slug}`} target="_blank" rel="noopener noreferrer" data-testid="editor-open-live">Buka</a></>}
+          <button className="btn-primary py-2.5" disabled={busy} onClick={() => save()} data-testid="editor-save">Simpan</button>
+          <button className="btn-ember py-2.5" disabled={busy || inv.entitlement_status !== "active"} onClick={() => act("publish", "Undangan diterbitkan.")} data-testid="editor-publish">{inv.status === "published" ? "Perbarui terbitan" : "Terbitkan"}</button>
+          {inv.status === "published" && <><button className="btn-ghost py-2.5" disabled={busy} onClick={() => act("unpublish", "Publikasi disembunyikan.")} data-testid="editor-unpublish">Sembunyikan</button><a className="btn-ghost py-2.5" href={`/u/${inv.slug}`} target="_blank" rel="noopener noreferrer" data-testid="editor-open-live">Buka</a></>}
         </div>
-        {inv.entitlement_status !== "active" && <p className="mt-3 rounded-2xl bg-ember/10 p-3 text-sm text-ember" data-testid="editor-pending-note">Draf dapat disusun. Publikasi aktif setelah pembayaran terverifikasi.</p>}
+        {inv.entitlement_status !== "active" && <p className="mt-3 rounded-2xl bg-ember/10 p-3 text-sm text-ember" data-testid="editor-pending-note">Draf teks dapat disusun. Unggah media, tambah tamu, dan publikasi tersedia setelah pembayaran terverifikasi.</p>}
         {msg && <p className="mt-3 rounded-2xl bg-white/70 p-3 text-sm" data-testid="editor-message">{msg}</p>}
 
         <Block title="Template">
-          <select className="field" value={d.theme.slug} onChange={async (e) => { try { await api(`/api/invitations/${id}/theme`, { method: "PUT", body: { theme_slug: e.target.value } }); await load(); setFrameKey((k) => k + 1); } catch (x: any) { setMsg(x.message); } }} data-testid="editor-theme-select">
+          <select className="field" value={d.theme.slug} disabled={busy} onChange={async (e) => { const slug = e.target.value; setBusy(true); try { if (!(await save())) return; await api(`/api/invitations/${id}/theme`, { method: "PUT", body: { theme_slug: slug } }); await load(); setFrameKey((k) => k + 1); } catch (x: any) { setMsg(x.message); } finally { setBusy(false); } }} data-testid="editor-theme-select">
             {catalog.map((c) => <option key={c.slug} value={c.slug} disabled={c.collection_rank > rank}>{c.name}{c.collection_rank > rank ? ` (butuh ${c.collection_name})` : ""}</option>)}
           </select>
         </Block>
@@ -87,7 +136,7 @@ export default function Editor() {
         <Block title="RSVP & musik">
           <label className="flex items-center gap-3"><input type="checkbox" checked={get(data, "rsvp.enabled") !== false} onChange={(e) => change(setPath(data, "rsvp.enabled", e.target.checked))} data-testid="field-rsvp.enabled" />Aktifkan RSVP</label>
           <label className="flex items-center gap-3"><input type="checkbox" checked={get(data, "wishes.enabled") !== false} onChange={(e) => change(setPath(data, "wishes.enabled", e.target.checked))} data-testid="field-wishes.enabled" />Aktifkan ucapan tamu</label>
-          {inv.music_upload ? <label className="block"><span className="label">Musik (MP3, maks. 8 MB)</span><FilePick accept="audio/mpeg" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const r = await api(`/api/invitations/${id}/media`, { raw: f, contentType: "audio/mpeg" }); change(setPath(data, "music.src", r.url)); } catch (x: any) { setMsg(x.message); } }} data-testid="field-music-upload" /></label> : <p className="text-sm text-stone">Unggah musik sendiri tersedia di paket Story.</p>}
+          {inv.music_upload ? <label className="block"><span className="label">Musik (MP3, maks. 8 MB)</span><FilePick disabled={inv.entitlement_status !== "active"} accept="audio/mpeg" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const r = await api(`/api/invitations/${id}/media`, { raw: f, contentType: "audio/mpeg" }); change(setPath(data, "music.src", r.url)); } catch (x: any) { setMsg(x.message); } }} data-testid="field-music-upload" /></label> : <p className="text-sm text-stone">Unggah musik sendiri tersedia di paket Story.</p>}
         </Block>
         <Block title="Bagian opsional">{SECTIONS.map(([k, l]) => <label key={k} className="flex items-center gap-3"><input type="checkbox" checked={get(data, `sections.${k}`) !== false} onChange={(e) => change(setPath(data, `sections.${k}`, e.target.checked))} data-testid={`section-toggle-${k}`} />{l}</label>)}</Block>
       </div>

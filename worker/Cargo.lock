@@ -561,6 +561,7 @@ name = "ryneinvite-worker"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "futures-util",
  "getrandom",
  "hex",
  "hmac",

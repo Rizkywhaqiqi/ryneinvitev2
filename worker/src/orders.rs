@@ -19,7 +19,8 @@ pub async fn quote(req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
-    let Ok(body) = req.json::<OrderIn>().await else { return err(400, "Data tidak valid") };
+    if rate_limited(&ctx.env,&format!("order:{}",u.id)).await { return err(429,"Terlalu banyak pesanan"); }
+    let body = guard!(bounded_json::<OrderIn>(&mut req).await);
     if body.coupon_code.as_deref().map(|c| !c.trim().is_empty()).unwrap_or(false) { return err(400, "Kupon belum tersedia pada tahap ini"); }
     let d = db(&ctx.env)?;
     let Some(p) = q_one(&d, "SELECT * FROM packages WHERE code = ?", &[s(&body.package_code)]).await? else { return err(404, "Paket tidak ditemukan") };
@@ -43,7 +44,7 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
     let rule = json!({ "locked_at": now, "referral_code": referral, "note": "Aturan komisi dikunci saat pesanan dibuat" });
     // Reservation, order, item and entitlement commit together. Concurrent quotes cannot
     // orphan a reserved launch slot or consume it without an order.
-    d.batch(vec![
+    let result = d.batch(vec![
         stmt(&d, "INSERT INTO promotion_reservations (id,promotion_id,order_item_id,status,expires_at,created_at) SELECT ?,p.id,?,'reserved',?,? FROM promotions p WHERE p.id='launch' AND p.active=1 AND ? < ? AND p.used + (SELECT COUNT(*) FROM promotion_reservations r WHERE r.promotion_id=p.id AND r.status='reserved' AND r.expires_at > ?) < p.quota",
             &[s(&new_id()),s(&item_id),n(expires),s(&now),n(launch),n(normal),n(now_ms())])?,
         stmt(&d, "INSERT INTO orders (id,invoice_number,user_id,status,subtotal,discount_total,total,referral_code,commission_rule_json,expires_at,created_at) SELECT ?,?,?,'pending',?,? - unit,unit,?,?,?,? FROM (SELECT CASE WHEN EXISTS (SELECT 1 FROM promotion_reservations WHERE order_item_id=?) THEN ? ELSE ? END AS unit)",
@@ -52,7 +53,8 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
             &[s(&item_id),s(&body.package_code),s(&item_id),s(&order_id)])?,
         stmt(&d, "INSERT INTO invitation_entitlements (id,user_id,order_item_id,package_code,status,source,created_at) VALUES (?,?,?,?,'pending','order',?)",
             &[s(&ent_id),s(&u.id),s(&item_id),s(&body.package_code),s(&now)])?,
-    ]).await?;
+    ]).await;
+    if let Err(e)=result { if e.to_string().contains("pending_order_limit") { return err(429,"Selesaikan pesanan yang menunggu pembayaran"); } return Err(e); }
     let created = q_one(&d, "SELECT final_price,promo_applied FROM order_items WHERE id=?", &[s(&item_id)]).await?.ok_or_else(|| Error::RustError("Missing order item".into()))?;
     let unit = vi(&created,"final_price");
     let promo_applied = vi(&created,"promo_applied") == 1;
