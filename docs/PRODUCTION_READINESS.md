@@ -39,3 +39,10 @@ Audit baseline: main commit 2c1181084775a0dbcabe61f923b360b6806ce2ca. This branc
 - TypeScript check and Vite build with the actual lockfile: PASS in GitHub Actions initial run 52769882401.
 - Rust check, release WASM compilation and Rust unit tests (4/4): PASS in GitHub Actions initial run 52769882401. Database CI job also passed. New portable pack build/contract check added in follow-up commit.
 - Browser end-to-end, real Google OAuth, DOKU sandbox and Cloudflare deploy: NOT RUN. Do not release until staging passes.
+
+## Follow-up security and flow hardening (30 Dec 2026)
+The second security pass replaces the original findings about public draft media, arbitrary data fields, shared HTML cache and concurrent quota checks. See SECURITY.md for the exact implementation and limitations. The security candidate commit 830f94ce0468518cc7cfe729e2f71e57e4cc9907 passed GitHub Actions frontend, Rust WASM check/unit/release build, SQLite and template-pack jobs (run 52779280881). Five SQLite tests include atomic pending-order limits and migration defaults. New CI jobs exercise the disposable Worker/D1/R2 HTTP flow, run a redacted Git history scan and check runtime dependencies. Their results must be reviewed separately; passing build jobs do not certify a live deployment.
+
+Customer path: registration → select collection → order → text-only draft while awaiting payment → verified entitlement → media/guests/edit → successful save → publish → public snapshot → hide/delete. History supports retrying pending orders. Guest links remain repeatable. No QR, coupon redemption, referral withdrawal, production payment or account recovery is implied to be operational. Do not advertise unfinished features as live.
+
+Before staging apply migration 0005, ensure direct public R2 access is disabled, purge old CDN paths and migrate any legacy public media. Previously cached/downloaded copies cannot be recalled. Confirm the provisional backfill defaults and storage limits. New live render/media requests deliberately check D1/R2 rather than serve stale shared cache; measure cost and latency under representative traffic.

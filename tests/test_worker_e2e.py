@@ -83,6 +83,8 @@ check("published snapshot renders customer data", "Bima &amp; Laras" in html.tex
 check("runtime CSP sandbox + no network", "sandbox allow-scripts" in csp and "connect-src 'none'" in csp)
 check("snapshot excludes private data", email not in html.text and "password" not in html.text and "do-not-publish" not in html.text)
 check("only referenced published media accessible",httpx.get(API+media_url).status_code==200)
+unused = cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=png).json()["url"]
+check("unreferenced upload remains private even for published invitation",httpx.get(API+unused).status_code==404)
 g = cust.req("POST", f"/api/invitations/{inv2['id']}/guests", json={"name": "Tamu Satu", "phone": "0812"}).json()
 check("guest token unguessable (96-bit)", len(g["token"]) == 24)
 pg = httpx.get(API + f"/api/public/inv/{slug}/guest?to={g['token']}").json()
@@ -100,7 +102,7 @@ check("unpublish revokes public wishes",httpx.get(API+f"/api/public/inv/{slug}/w
 
 def zip_bytes(files):
     b = io.BytesIO()
-    with zipfile.ZipFile(b, "w") as z:
+    with zipfile.ZipFile(b, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for n, c in files.items(): z.writestr(n, c)
     return b.getvalue()
 imp = lambda content: admin.req("POST", "/api/admin/templates/import", content=content, headers={"content-type": "application/zip"})
