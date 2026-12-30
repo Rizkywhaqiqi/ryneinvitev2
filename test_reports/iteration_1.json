@@ -1,0 +1,51 @@
+{
+  "summary": "Frontend E2E run with Playwright on the public URL at desktop 1920 and mobile 390. Tested 12 flows and all of them work end to end: home, catalog, template detail, pricing, register, checkout (DOKU not-configured message as expected), draft and editor, admin overview, templates, config, users and grant, the Story publish flow with the public /u/ page, guests and studio. There were no JS page errors. Problems found: mobile horizontal overflow on the home page and the dashboard, and a visible checkerboard pattern baked into the Gerbang 'fore' foliage asset. There are also a few minor design issues.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Dashboard MyInvitations card (mobile 390px)", "issue": "Page scrollWidth is 412 against a 390 viewport, so the invitation cards overflow and their right edge is cut off. The grid item <article className='glass flex gap-5 p-5'> uses min-width:auto, so the min-content of the nowrap 'truncate' h3 stretches the track. Fix: add min-w-0 to the article (or grid-cols-1 / grid-cols-[minmax(0,1fr)]).", "selector": "[data-testid^='invitation-card-']", "priority": "MEDIUM"},
+      {"component": "Home hero glow (mobile 390px)", "issue": "Page scrollWidth is 406 against a 390 viewport, so the page can scroll sideways. The cause is the absolute '-inset-10 -z-10 rounded-full bg-ember/10 blur-3xl' div in Home.tsx line 38. Fix: add overflow-x-clip/hidden to the hero section or the body.", "selector": "Home.tsx hero phone wrapper", "priority": "MEDIUM"},
+      {"component": "Gerbang Kisah master asset 'fore' (Vegetasi depan)", "issue": "A grey/white checkerboard (fake transparency baked into the image) shows between the foliage leaves. It is visible on the public invitation /u/<slug> (Gerbang Keraton), in the editor preview, in the Studio and in the hero preview. This looks broken on a premium product. The asset needs to be regenerated with a real alpha channel.", "selector": "iframe[data-testid='public-invitation-frame']", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Gerbang templates (cover)", "issues": ["A dashed rectangle outline around the gate shows on the cover in the public invitation and the previews. It looks like a debug or hotspot border; check that it is intended."]},
+      {"screen": "Editor / Studio / Admin template import", "issues": ["Native unstyled file inputs show English 'Choose File / No file chosen' in otherwise Indonesian, premium UI (field FOTO SAMPUL, studio-replace, admin import). Use a styled button with an Indonesian label."]},
+      {"screen": "Home package cards", "issues": ["The Essential card feature list is stretched with uneven vertical spacing (3 items spread to match the 4–5 item cards). Top-aligning it would look better."]},
+      {"screen": "Hero preview", "issues": ["The default chip 'Gerbang Kisah' previews the 'Gerbang Sakura' Lamaran variation (caption is correct). Minor, but users may expect the wedding variation."]}
+    ]
+  },
+  "passed_flows": [
+    "Home: H1, sandboxed iframe (sandbox=allow-scripts), 3 hero-switch chips swap the preview, prices Rp49.000/109.000/149.000 with strikethrough Rp79k/149k/199k and Hemat Rp30k/40k/50k, promo-remaining 'Tersisa 96 dari 100', 6 template cards, FAQ",
+    "Catalog: 9 items; filters kategori-wedding=3, birthday=3, paket-essential=3, gaya-Botanical=3; search 'serat'=3; empty state shown",
+    "Template detail: template-live-preview, mobile/desktop toggle, serat-pernikahan shows 3 buy buttons, gerbang-kisah-pernikahan shows only buy-story, variation links",
+    "/harga package-comparison table",
+    "Register -> /dashboard, nav shows Dasbor",
+    "Checkout: invoice RI-..., total Rp49.000, pay shows 'Pembayaran DOKU belum diaktifkan...', start-draft -> /dashboard/buat",
+    "Draft -> editor: preview, headline edit -> 'Belum disimpan' -> 'Tersimpan', persists after reload; Story/Alive themes disabled for essential; publish blocked with payment message",
+    "Admin login -> Superadmin nav; 8 stats + payments-disabled notice; 3 masters, v1.0.0 approved, 12 themes with Studio/Publish/Duplicate/Spec; packages table; grant validation (note <5 chars rejected) and grant success",
+    "Story entitlement -> Gerbang Keraton invitation -> 'Undangan diterbitkan.' -> /u/<slug> public-invitation-frame renders",
+    "Guests: add guest -> row with Salin + WhatsApp (wa.me/62... prefilled text), Ekspor CSV link, count 1 tamu",
+    "Studio: 3 slots, sliders change (x 0->5), studio-save -> 'Tersimpan', preview desktop/mobile",
+    "Mobile: nav-mobile-toggle opens nav-mobile-menu; catalog and harga have no overflow (harga table scrolls inside its container)"
+  ],
+  "test_report_links": [],
+  "action_items": [
+    "Fix the mobile dashboard card overflow (add min-w-0 to the invitation article / grid track)",
+    "Fix the home hero 16px horizontal overflow on mobile (clip the -inset-10 glow)",
+    "Regenerate the Gerbang 'fore' foliage asset with real transparency (the checkerboard is baked in)",
+    "Optional: style the file inputs in Indonesian; check the dashed gate outline on the cover"
+  ],
+  "critical_code_review_comments": [
+    "Dashboard.tsx: the 'Pratinjau' chip links to the editor, the same as Edit. Consider pointing it to the public or preview URL.",
+    "Dashboard card shows 'Aktif hingga: Dimulai saat terbit' even after the invitation is published (active_until stays null). Make sure active_until is set when publishing, or change the wording.",
+    "Studio: after nudging a slider and moving it back, the value is saved explicitly (0) instead of returning to 'bawaan'. Only reset-slot restores the default."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (covered by tests/test_worker_e2e.py)", "frontend": "92% (all 12 flows functional; 3 visual/responsive bugs)"},
+  "test_credentials": "admin.test@ryneinvite.local / RyneAdmin#2026 worked. Customer test_cust_1798614416@example.com / TestPass#2026 was created.",
+  "seed_data_creation": "Created customer TEST_Customer (test_cust_1798614416@example.com), 1 pending essential order (uses 1 promo reservation), 1 complimentary story entitlement (audit-logged), 2 invitations + 1 guest. Both invitations were soft-deleted via DELETE /api/invitations/:id. The user, order and entitlement remain because there is no delete API. Studio slider for gerbang-kisah-pernikahan pavilion: x was changed to 5, then set back to 0 and saved (it was originally the default/unset).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mutating API calls need the x-csrf-token header (from the login response 'csrf' or the ri_csrf cookie). Story template slug is gerbang-kisah-pernikahan (named Gerbang Keraton). Retest the mobile overflow on / and /dashboard with document.documentElement.scrollWidth, and check the fore asset visually."
+}

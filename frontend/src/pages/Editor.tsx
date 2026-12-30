@@ -1,0 +1,128 @@
+import { FilePick } from "../components/FilePick";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import InvitationFrame from "../components/InvitationFrame";
+import { api, apiUrl, PACKAGE_RANK } from "../lib/api";
+import { useApp } from "../lib/app";
+
+type F = [string, string, string?];
+const LISTS: Record<string, { label: string; fields: F[]; blank: any }> = {
+  hosts: { label: "Pemilik acara", fields: [["name", "Nama panggilan"], ["full_name", "Nama lengkap"], ["parents", "Keluarga / orang tua"], ["age", "Usia (opsional)"], ["photo", "Foto", "image"]], blank: { name: "", full_name: "" } },
+  events: { label: "Jadwal acara", fields: [["name", "Nama acara"], ["date", "Tanggal", "date"], ["start", "Mulai", "time"], ["end", "Selesai", "time"], ["timezone", "Zona waktu"], ["venue.name", "Tempat"], ["venue.address", "Alamat"], ["venue.map_url", "Tautan Google Maps"]], blank: { name: "", date: "", start: "", end: "", timezone: "WIB", venue: {} } },
+  rundown: { label: "Rundown acara", fields: [["time", "Jam", "time"], ["title", "Kegiatan"]], blank: { time: "", title: "" } },
+  story: { label: "Kisah", fields: [["year", "Tahun"], ["title", "Judul"], ["text", "Cerita", "textarea"]], blank: { year: "", title: "", text: "" } },
+  gallery: { label: "Galeri", fields: [["src", "Foto", "image"], ["caption", "Keterangan"]], blank: { src: "" } },
+  "gift.accounts": { label: "Rekening tanda kasih", fields: [["bank", "Bank / e-wallet"], ["number", "Nomor"], ["holder", "Atas nama"]], blank: { bank: "", number: "", holder: "" } },
+};
+const SECTIONS = [["gallery", "Galeri"], ["story", "Kisah"], ["dresscode", "Dress code"], ["gift", "Tanda kasih"], ["rsvp", "RSVP"], ["wishes", "Ucapan"]];
+const get = (o: any, p: string) => p.split(".").reduce((a, k) => (a == null ? a : a[k]), o);
+const setPath = (o: any, p: string, v: any) => { const c = structuredClone(o || {}); const ks = p.split("."); let t = c; ks.slice(0, -1).forEach((k) => { t[k] = t[k] && typeof t[k] === "object" ? t[k] : {}; t = t[k]; }); t[ks[ks.length - 1]] = v; return c; };
+
+async function toWebp(file: File): Promise<Blob> {
+  if (!file.type.startsWith("image/")) return file;
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((r) => c.toBlob((b) => r(b || file), "image/webp", 0.82));
+}
+
+export default function Editor() {
+  const { id } = useParams();
+  const { catalog } = useApp();
+  const [d, setD] = useState<any>(null);
+  const [data, setData] = useState<any>(null);
+  const [title, setTitle] = useState("");
+  const [status, setStatus] = useState("Tersimpan");
+  const [msg, setMsg] = useState("");
+  const [frameKey, setFrameKey] = useState(0);
+  const timer = useRef<number | undefined>(undefined);
+  const load = () => api(`/api/invitations/${id}`).then((r) => { setD(r); setData(r.invitation.data_json); setTitle(r.invitation.title); });
+  useEffect(() => { load(); }, [id]);
+  const change = (next: any) => { setData(next); setStatus("Belum disimpan"); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => save(next), 1500); };
+  const save = async (payload = data) => { setStatus("Menyimpan…"); try { await api(`/api/invitations/${id}`, { method: "PUT", body: { title, data: payload } }); setStatus("Tersimpan"); } catch (e: any) { setStatus("Gagal menyimpan"); setMsg(e.message); } };
+  const act = async (path: string, ok: string) => { setMsg(""); try { await save(); await api(`/api/invitations/${id}/${path}`, { method: "POST" }); setMsg(ok); load(); } catch (e: any) { setMsg(e.message); } };
+  const upload = async (file: File) => { const blob = await toWebp(file); const r = await api(`/api/invitations/${id}/media`, { raw: blob, contentType: blob.type || "application/octet-stream" }); return r.url as string; };
+  const preview = useMemo(() => data && d ? { ...data, labels: d.labels, invitation: { id, slug: d.invitation.slug, title, category: d.invitation.category_code }, contract: "ryne.data@1" } : null, [data, d, title]);
+  if (!d || !data) return <p className="p-24 text-center text-stone">Memuat editor…</p>;
+  const inv = d.invitation;
+  const rank = PACKAGE_RANK[inv.package_code];
+  const fields: string[] = d.fields || [];
+  const Text = ({ p, label, area }: { p: string; label: string; area?: boolean }) => (
+    <label className="block"><span className="label">{label}</span>{area ? <textarea className="field" rows={3} defaultValue={get(data, p) || ""} onBlur={(e) => change(setPath(data, p, e.target.value))} data-testid={`field-${p}`} /> : <input className="field" defaultValue={get(data, p) || ""} onBlur={(e) => change(setPath(data, p, e.target.value))} data-testid={`field-${p}`} />}</label>
+  );
+  return (
+    <div className="grid min-h-screen lg:grid-cols-[minmax(380px,520px)_1fr]">
+      <div className="h-screen overflow-y-auto border-r border-ink/10 bg-porcelain/80 p-6">
+        <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm text-stone hover:text-ink"><ArrowLeft size={16} />Dasbor</Link>
+        <input className="mt-4 w-full bg-transparent font-display text-4xl outline-none" value={title} onChange={(e) => { setTitle(e.target.value); setStatus("Belum disimpan"); }} onBlur={() => save()} data-testid="editor-title" />
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-full bg-mist px-3 py-1" data-testid="editor-save-status">{status}</span>
+          <span className="rounded-full bg-mist px-3 py-1 capitalize">Paket {inv.package_code}</span>
+          <span className="rounded-full bg-mist px-3 py-1" data-testid="editor-pub-status">{inv.status === "published" ? "Terbit" : inv.status === "draft" ? "Draf" : "Tidak terbit"}</span>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button className="btn-primary py-2.5" onClick={() => save()} data-testid="editor-save">Simpan</button>
+          <button className="btn-ember py-2.5" onClick={() => act("publish", "Undangan diterbitkan.")} data-testid="editor-publish">{inv.status === "published" ? "Perbarui terbitan" : "Terbitkan"}</button>
+          {inv.status === "published" && <><button className="btn-ghost py-2.5" onClick={() => act("unpublish", "Publikasi disembunyikan.")} data-testid="editor-unpublish">Sembunyikan</button><a className="btn-ghost py-2.5" href={`/u/${inv.slug}`} target="_blank" rel="noopener noreferrer" data-testid="editor-open-live">Buka</a></>}
+        </div>
+        {inv.entitlement_status !== "active" && <p className="mt-3 rounded-2xl bg-ember/10 p-3 text-sm text-ember" data-testid="editor-pending-note">Draf dapat disusun. Publikasi aktif setelah pembayaran terverifikasi.</p>}
+        {msg && <p className="mt-3 rounded-2xl bg-white/70 p-3 text-sm" data-testid="editor-message">{msg}</p>}
+
+        <Block title="Template">
+          <select className="field" value={d.theme.slug} onChange={async (e) => { try { await api(`/api/invitations/${id}/theme`, { method: "PUT", body: { theme_slug: e.target.value } }); await load(); setFrameKey((k) => k + 1); } catch (x: any) { setMsg(x.message); } }} data-testid="editor-theme-select">
+            {catalog.map((c) => <option key={c.slug} value={c.slug} disabled={c.collection_rank > rank}>{c.name}{c.collection_rank > rank ? ` (butuh ${c.collection_name})` : ""}</option>)}
+          </select>
+        </Block>
+        <Block title="Identitas">
+          <Text p="headline" label="Judul utama (nama di sampul)" />
+          <Text p="quote.text" label="Kutipan" area /><Text p="quote.source" label="Sumber kutipan" />
+          <ImageField label="Foto sampul" value={get(data, "cover.photo")} onUpload={upload} onChange={(v) => change(setPath(data, "cover.photo", v))} testId="cover" />
+        </Block>
+        {Object.entries(LISTS).filter(([k]) => fields.includes(k.split(".")[0]) || k === "hosts").map(([k, cfg]) => (
+          <Block key={k} title={cfg.label}><ListEditor items={get(data, k) || []} cfg={cfg} upload={upload} onChange={(v) => change(setPath(data, k, v))} testId={k} /></Block>
+        ))}
+        <Block title="Dress code"><Text p="dresscode.text" label="Keterangan" /><label className="block"><span className="label">Warna (pisahkan dengan koma, format #hex)</span><input className="field" defaultValue={(get(data, "dresscode.colors") || []).join(", ")} onBlur={(e) => change(setPath(data, "dresscode.colors", e.target.value.split(",").map((x) => x.trim()).filter((x) => /^#[0-9a-f]{3,8}$/i.test(x))))} data-testid="field-dresscode.colors" /></label></Block>
+        <Block title="RSVP & musik">
+          <label className="flex items-center gap-3"><input type="checkbox" checked={get(data, "rsvp.enabled") !== false} onChange={(e) => change(setPath(data, "rsvp.enabled", e.target.checked))} data-testid="field-rsvp.enabled" />Aktifkan RSVP</label>
+          <label className="flex items-center gap-3"><input type="checkbox" checked={get(data, "wishes.enabled") !== false} onChange={(e) => change(setPath(data, "wishes.enabled", e.target.checked))} data-testid="field-wishes.enabled" />Aktifkan ucapan tamu</label>
+          {inv.music_upload ? <label className="block"><span className="label">Musik (MP3, maks. 8 MB)</span><FilePick accept="audio/mpeg" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const r = await api(`/api/invitations/${id}/media`, { raw: f, contentType: "audio/mpeg" }); change(setPath(data, "music.src", r.url)); } catch (x: any) { setMsg(x.message); } }} data-testid="field-music-upload" /></label> : <p className="text-sm text-stone">Unggah musik sendiri tersedia di paket Story.</p>}
+        </Block>
+        <Block title="Bagian opsional">{SECTIONS.map(([k, l]) => <label key={k} className="flex items-center gap-3"><input type="checkbox" checked={get(data, `sections.${k}`) !== false} onChange={(e) => change(setPath(data, `sections.${k}`, e.target.checked))} data-testid={`section-toggle-${k}`} />{l}</label>)}</Block>
+      </div>
+      <div className="sticky top-0 hidden h-screen items-center justify-center p-8 lg:flex">
+        <div className="phone w-[390px]"><InvitationFrame key={frameKey} src={`/api/render/draft/${id}?pt=${d.preview_token}`} title="Pratinjau langsung" data={preview} className="h-[760px] w-full bg-white" testId="editor-preview" /></div>
+      </div>
+    </div>
+  );
+}
+
+function Block({ title, children }: { title: string; children: React.ReactNode }) {
+  return <details open className="mt-6 rounded-3xl border border-ink/10 bg-white/50 p-5"><summary className="cursor-pointer font-display text-2xl">{title}</summary><div className="mt-4 grid gap-4">{children}</div></details>;
+}
+
+function ImageField({ label, value, onUpload, onChange, testId }: { label: string; value?: string; onUpload: (f: File) => Promise<string>; onChange: (v: string) => void; testId: string }) {
+  const [err, setErr] = useState("");
+  return (
+    <div><span className="label">{label}</span><div className="flex items-center gap-3">{value && <img src={apiUrl(value)} alt="" className="h-16 w-16 rounded-xl object-cover" />}
+      <FilePick accept="image/*" className="text-sm" data-testid={`upload-${testId}`} onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; setErr(""); try { onChange(await onUpload(f)); } catch (x: any) { setErr(x.message); } }} />
+      {value && <button type="button" className="text-xs text-ember" onClick={() => onChange("")}>Hapus</button>}</div>{err && <p className="mt-1 text-xs text-ember">{err}</p>}</div>
+  );
+}
+
+function ListEditor({ items, cfg, onChange, upload, testId }: { items: any[]; cfg: typeof LISTS[string]; onChange: (v: any[]) => void; upload: (f: File) => Promise<string>; testId: string }) {
+  return (
+    <div className="grid gap-3" data-testid={`list-${testId}`}>
+      {items.map((it, i) => (
+        <div key={i} className="grid gap-3 rounded-2xl border border-ink/10 bg-white/60 p-4">
+          {cfg.fields.map(([k, l, t]) => t === "image"
+            ? <ImageField key={k} label={l} value={get(it, k)} onUpload={upload} onChange={(v) => onChange(items.map((x, j) => (j === i ? setPath(x, k, v) : x)))} testId={`${testId}-${i}-${k}`} />
+            : <label key={k}><span className="label">{l}</span>{t === "textarea" ? <textarea className="field" rows={2} defaultValue={get(it, k) || ""} onBlur={(e) => onChange(items.map((x, j) => (j === i ? setPath(x, k, e.target.value) : x)))} /> : <input className="field" type={t || "text"} defaultValue={get(it, k) || ""} onBlur={(e) => onChange(items.map((x, j) => (j === i ? setPath(x, k, e.target.value) : x)))} data-testid={`${testId}-${i}-${k}`} />}</label>)}
+          <button type="button" className="inline-flex items-center gap-1 justify-self-end text-xs text-ember" onClick={() => onChange(items.filter((_, j) => j !== i))} data-testid={`${testId}-${i}-remove`}><Trash2 size={14} />Hapus</button>
+        </div>
+      ))}
+      <button type="button" className="btn-ghost justify-self-start py-2" onClick={() => onChange([...items, structuredClone(cfg.blank)])} data-testid={`${testId}-add`}><Plus size={15} />Tambah</button>
+    </div>
+  );
+}

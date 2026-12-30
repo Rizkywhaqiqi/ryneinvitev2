@@ -1,0 +1,22 @@
+{
+  "summary": "Iteration 2 retest (frontend). All 6 fixes from iteration 1 verified, and the quick regression passed. Mobile 390px home: scrollWidth=390 (the glow is now clipped). Mobile 390px dashboard with an invitation card: scrollWidth=390, nothing in the card goes past its edge, and the long title is cut off with an ellipsis. File inputs in Editor (Foto sampul), Studio (Ganti gambar) and Admin import are now styled 'Pilih berkas' buttons. JPG cover upload through the UI returned 200 and the thumbnail appeared next to the button. PNG upload through the API returned 200. No checkerboard or dashed rectangle on the Gerbang Keraton cover. The hero default chip 'Gerbang Kisah' previews the Raka & Sekar Pernikahan variation. Package feature lists are top-aligned (all ul tops = 609px). Regression: catalog filters (story=3, empty state), template detail with mobile/desktop live preview, admin login, the /admin/template page, the Studio page, and the admin grant at /admin/pengguna all work.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Gerbang Keraton cover (render/theme, 420x800)", "issues": ["Faint light edge around the gate's lower-right side and base. Looks like leftover light pixels from the cutout. Minor, not the old checkerboard."]},
+      {"screen": "Gerbang Keraton cover in desktop/hero previews", "issues": ["The 'SENTUH GERBANG UNTUK MASUK' prompt is faint and overlaps the moon (home hero) or the gate spire (template detail desktop view), which makes it hard to read. Consider a text shadow or moving it."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/png_upload_cleanup.py"],
+  "action_items": ["Optional: clean up the light edge around the Gerbang gate image", "Optional: make the 'Sentuh gerbang untuk masuk' prompt easier to read where it overlaps the moon or spire"],
+  "critical_code_review_comments": ["FilePick puts data-testid on the hidden input rather than the visible label. That is fine for set_input_files, but tests that click the button need the label.", "No account self-delete endpoint, so TEST_ customers cannot be removed after a test run."],
+  "updated_files": ["/app/tests/png_upload_cleanup.py"],
+  "success_rate": {"backend": "N/A (frontend only)", "frontend": "100%"},
+  "test_credentials": "Admin: admin.test@ryneinvite.local / RyneAdmin#2026 (works). Customer created: test_it2_1798615119@example.com / TestPass#2026",
+  "seed_data_creation": "Created customer test_it2_1798615119@example.com with name 'TEST_Iter2 Customer'. Admin granted it a complimentary 'essential' entitlement (note 'TEST_iter2 retest', recorded in the audit log). Created invitation b26b814b44c858e7114d0b82 and DELETED it after testing (GET now returns 404). The customer account and its entitlement remain because there is no delete endpoint.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "All iteration-1 issues are fixed. To check overflow use document.scrollingElement.scrollWidth. For uploads, use set_input_files on [data-testid=upload-cover]; the input is sr-only inside a label that reads 'Pilih berkas'. Studio links are [data-testid^=admin-theme-studio-]. The Gerbang cover hotspot is button.hotspot 'Masuki gerbang'."
+}

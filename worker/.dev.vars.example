@@ -1,0 +1,7 @@
+PUBLIC_ORIGIN=http://localhost:8787
+RUNTIME_ORIGIN=http://localhost:8787
+SUPERADMIN_EMAILS=ryneproject@gmail.com
+RUNTIME_SIGNING_KEY=generate-a-random-64-hex-string
+DOKU_CLIENT_ID=
+DOKU_SECRET_KEY=
+

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Undangan</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/ryne-kit.js" defer></script>
+<script src="motion.js" defer></script>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="sky" aria-hidden="true"><canvas id="stars"></canvas><div class="moon"></div></div>
+  <div class="hills" aria-hidden="true"><i></i><i></i></div>
+
+  <section class="scene" data-scene="gate" aria-label="Gerbang">
+    <div class="plane depth-2"><div class="slot gate" data-ryne-slot="gate"><img src="assets/gate.webp" alt="">
+      <button class="hotspot" type="button" data-ryne-hotspot="gate-door" aria-label="Masuki gerbang"><span></span></button>
+    </div></div>
+    <div class="plane depth-1 copy gate-copy">
+      <p class="eyebrow" data-bind="invitation.title"></p>
+      <h1 class="names" data-bind="headline"></h1>
+      <p class="date" data-bind="events.0.date" data-format="date-long"></p>
+      <div class="guest" data-if="guest.name"><span data-bind="labels.to"></span><strong data-bind="guest.name"></strong></div>
+      <p class="hint">Sentuh gerbang untuk masuk</p>
+    </div>
+  </section>
+
+  <section class="scene" data-scene="pavilion" aria-label="Pembukaan">
+    <div class="plane depth-3"><div class="slot pavilion" data-ryne-slot="pavilion"><img src="assets/pavilion.webp" alt="">
+      <button class="hotspot lantern" type="button" data-ryne-hotspot="lantern" aria-label="Lihat susunan acara"><span></span></button>
+    </div></div>
+    <div class="plane depth-1 copy sheet">
+      <p class="lead" data-bind="labels.opening"></p>
+      <div class="hosts" data-repeat="hosts" data-repeat-class="host"><template>
+        <div class="host"><div class="portrait" data-if=".photo"><img data-bind-src=".photo" alt="" loading="lazy"></div><h2 data-bind=".full_name"></h2><p class="age" data-if=".age">Genap <span data-bind=".age"></span> tahun</p><p class="soft" data-if=".parents" data-bind=".parents"></p></div>
+      </template></div>
+      <p class="hint">Sentuh lentera untuk melihat susunan acara</p>
+    </div>
+  </section>
+
+  <section class="scene" data-scene="events" aria-label="Acara">
+    <div class="plane depth-1 copy sheet">
+      <h2 class="title" data-bind="labels.events"></h2>
+      <div class="countdown"><div><b data-countdown="days">00</b><small>Hari</small></div><div><b data-countdown="hours">00</b><small>Jam</small></div><div><b data-countdown="minutes">00</b><small>Menit</small></div></div>
+      <div class="cards" data-repeat="events" data-repeat-class="card-wrap"><template>
+        <article class="glass card"><h3 data-bind=".name"></h3><p data-bind=".date" data-format="date-long"></p><p class="soft"><span data-bind=".start"></span> &ndash; <span data-bind=".end"></span> <span data-bind=".timezone"></span></p><p class="venue" data-bind=".venue.name"></p><p class="soft" data-bind=".venue.address"></p><button class="btn" type="button" data-ryne-action="location.open">Buka Peta</button></article>
+      </template></div>
+      <div class="dress" data-section="dresscode" data-if="dresscode.text"><p class="eyebrow">Dress code</p><p data-bind="dresscode.text"></p><div class="swatches" data-repeat="dresscode.colors"><template><i class="swatch" data-bind="."></i></template></div></div>
+    </div>
+  </section>
+
+  <section class="scene" data-scene="story" aria-label="Kisah" data-if="story">
+    <div class="plane depth-1 copy sheet">
+      <h2 class="title" data-bind="labels.story"></h2>
+      <div class="timeline" data-section="story" data-repeat="story" data-repeat-class="moment"><template><article class="glass"><span class="year" data-bind=".year"></span><h3 data-bind=".title"></h3><p class="soft" data-bind=".text"></p></article></template></div>
+      <div class="polaroids" data-section="gallery" data-if="gallery" data-repeat="gallery" data-limit="6" data-repeat-class="pol"><template><figure><img data-bind-src=".src" alt="" loading="lazy"><figcaption data-bind=".caption"></figcaption></figure></template></div>
+    </div>
+  </section>
+
+  <section class="scene" data-scene="rsvp" aria-label="Kehadiran">
+    <div class="plane depth-1 copy sheet">
+      <div data-section="rsvp" data-if="rsvp.enabled">
+        <h2 class="title">Konfirmasi Kehadiran</h2>
+        <form class="glass" data-ryne-form="rsvp">
+          <input name="name" required maxlength="80" placeholder="Nama Anda" aria-label="Nama">
+          <div class="seg"><label><input type="radio" name="attendance" value="hadir" required><span>Hadir</span></label><label><input type="radio" name="attendance" value="tidak"><span>Berhalangan</span></label><label><input type="radio" name="attendance" value="ragu"><span>Ragu</span></label></div>
+          <select name="pax" aria-label="Jumlah tamu"><option value="1">1 orang</option><option value="2">2 orang</option><option value="3">3 orang</option></select>
+          <button class="btn solid" type="submit">Kirim Konfirmasi</button>
+        </form>
+      </div>
+      <div data-section="wishes" data-if="wishes.enabled">
+        <h2 class="title">Ucapan</h2>
+        <form class="glass" data-ryne-form="wish"><input name="name" required maxlength="80" placeholder="Nama" aria-label="Nama"><textarea name="message" required maxlength="500" rows="3" placeholder="Doa dan ucapan" aria-label="Ucapan"></textarea><button class="btn solid" type="submit">Kirim</button></form>
+        <div class="wish-list" data-ryne-wishes></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="scene" data-scene="closing" aria-label="Penutup">
+    <div class="plane depth-1 copy sheet">
+      <div data-section="gift" data-if="gift.accounts"><h2 class="title">Tanda Kasih</h2>
+        <div data-repeat="gift.accounts" data-repeat-class="acc"><template><div class="glass card"><p class="eyebrow" data-bind=".bank"></p><p class="acc" data-bind=".number"></p><p class="soft" data-bind=".holder"></p><button class="btn" type="button" data-ryne-action="gift.copy">Salin</button></div></template></div>
+      </div>
+      <p class="lead" data-bind="labels.closing"></p>
+      <h2 class="names" data-bind="headline"></h2>
+    </div>
+  </section>
+
+  <div class="fore" aria-hidden="true"><div class="slot fore-img" data-ryne-slot="fore"><img src="assets/fore.webp" alt=""></div></div>
+  <div class="schedule" id="schedule" role="dialog" aria-modal="true" aria-label="Susunan acara" hidden>
+    <div class="glass schedule-card"><h3>Susunan Acara</h3><ol data-repeat="rundown" data-repeat-tag="li"><template><b data-bind=".time"></b><span data-bind=".title"></span></template></ol><button class="btn" type="button" id="schedule-close">Tutup</button></div>
+  </div>
+</div>
+<nav class="nav" aria-label="Navigasi scene"><button type="button" id="prev" aria-label="Sebelumnya">&#8592;</button><div class="dots" id="dots"></div><button type="button" id="next" aria-label="Berikutnya">&#8594;</button></nav>
+<button class="music" id="music" type="button" hidden aria-label="Musik"><i></i></button>
+</body>
+</html>

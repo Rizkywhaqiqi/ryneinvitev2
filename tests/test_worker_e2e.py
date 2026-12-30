@@ -1,0 +1,111 @@
+"""Executed acceptance checks against the local Rust Worker (wrangler dev). Run: python3 /app/tests/test_worker_e2e.py"""
+import concurrent.futures as cf, io, json, random, string, sys, zipfile
+import httpx
+
+API = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8787"
+ADMIN = ("admin.test@ryneinvite.local", "RyneAdmin#2026")
+results = []
+
+
+def check(name, cond, info=""):
+    results.append((name, bool(cond), info)); print(("PASS " if cond else "FAIL ") + name + (f"  [{info}]" if not cond else ""))
+
+
+class S:
+    def __init__(self):
+        self.c = httpx.Client(base_url=API, timeout=60); self.csrf = ""
+    def auth(self, path, body):
+        r = self.c.post(path, json=body); self.csrf = r.json().get("csrf", ""); return r
+    def req(self, m, path, **kw):
+        h = kw.pop("headers", {}); h["x-csrf-token"] = self.csrf
+        return self.c.request(m, path, headers=h, **kw)
+
+
+def rnd(): return "".join(random.choices(string.ascii_lowercase, k=8))
+
+
+admin = S(); admin.auth("/api/auth/login", {"email": ADMIN[0], "password": ADMIN[1]})
+check("admin login + role", admin.req("GET", "/api/auth/me").json()["user"]["role"] == "superadmin")
+cust = S(); email = f"c_{rnd()}@test.local"
+check("customer register", cust.auth("/api/auth/register", {"email": email, "password": "Rahasia123", "name": "Pelanggan Uji"}).status_code == 200)
+check("customer forbidden from admin API", cust.req("GET", "/api/admin/overview").status_code == 403)
+check("CSRF required on mutations", cust.c.post("/api/orders", json={"package_code": "essential"}).status_code == 403)
+check("wrong password rejected", S().auth("/api/auth/login", {"email": email, "password": "salah1234"}).status_code == 401)
+
+cat = httpx.get(API + "/api/public/catalog").json()["items"]
+check("catalog has 9 published variations", len(cat) == 9, len(cat))
+story_theme = next(c["slug"] for c in cat if c["collection"] == "story")
+ess_theme = next(c["slug"] for c in cat if c["collection"] == "essential")
+
+o = cust.req("POST", "/api/orders", json={"package_code": "essential"}).json()
+check("order uses server-side launch price", o.get("total") == 49000 and o.get("promo_applied"), o)
+self_ref = cust.req("GET", "/api/auth/me").json()["user"]["referral_code"]
+check("self-referral rejected", cust.req("POST", "/api/orders", json={"package_code": "alive", "referral_code": self_ref}).status_code == 400)
+pay = cust.req("POST", f"/api/orders/{o['id']}/pay")
+check("payment honestly reports not configured", pay.status_code == 503 and pay.json().get("code") == "payment_not_configured")
+
+r = cust.req("POST", "/api/invitations", json={"entitlement_id": o["entitlement_id"], "theme_slug": story_theme})
+check("restricted template blocked for Essential entitlement", r.status_code == 403)
+inv = cust.req("POST", "/api/invitations", json={"entitlement_id": o["entitlement_id"], "theme_slug": ess_theme, "title": "Uji Draf"}).json()
+check("draft created from pending entitlement", "id" in inv, inv)
+check("entitlement single use", cust.req("POST", "/api/invitations", json={"entitlement_id": o["entitlement_id"], "theme_slug": ess_theme}).status_code == 409)
+check("unpaid invitation cannot publish", cust.req("POST", f"/api/invitations/{inv['id']}/publish").status_code == 402)
+check("theme switch to higher collection blocked", cust.req("PUT", f"/api/invitations/{inv['id']}/theme", json={"theme_slug": story_theme}).status_code == 403)
+
+check("admin grants complimentary Story", admin.req("POST", "/api/admin/entitlements/grant", json={"email": email, "package_code": "story", "note": "Uji penerimaan"}).status_code == 200)
+ent = next(e for e in cust.req("GET", "/api/me/entitlements").json()["items"] if e["package_code"] == "story")
+inv2 = cust.req("POST", "/api/invitations", json={"entitlement_id": ent["id"], "theme_slug": story_theme, "title": "Uji Terbit"}).json()
+d = cust.req("GET", f"/api/invitations/{inv2['id']}").json()
+data = d["invitation"]["data_json"]; data["headline"] = "Bima & Laras"
+check("save invitation data", cust.req("PUT", f"/api/invitations/{inv2['id']}", json={"title": "Uji Terbit", "data": data}).status_code == 200)
+other = S(); other.auth("/api/auth/register", {"email": f"o_{rnd()}@test.local", "password": "Rahasia123", "name": "Lain"})
+check("ownership enforced", other.req("GET", f"/api/invitations/{inv2['id']}").status_code == 404)
+pub = cust.req("POST", f"/api/invitations/{inv2['id']}/publish").json()
+check("paid/complimentary invitation publishes", pub.get("ok"), pub)
+slug = pub["slug"]
+html = httpx.get(API + f"/api/render/inv/{slug}")
+csp = html.headers.get("content-security-policy", "")
+check("published snapshot renders customer data", "Bima &amp; Laras" in html.text or "Bima & Laras" in html.text)
+check("runtime CSP sandbox + no network", "sandbox allow-scripts" in csp and "connect-src 'none'" in csp)
+check("snapshot excludes private data", email not in html.text and "password" not in html.text)
+g = cust.req("POST", f"/api/invitations/{inv2['id']}/guests", json={"name": "Tamu Satu", "phone": "0812"}).json()
+check("guest token unguessable (96-bit)", len(g["token"]) == 24)
+pg = httpx.get(API + f"/api/public/inv/{slug}/guest?to={g['token']}").json()
+check("guest link resolves name only", pg["guest"] and set(pg["guest"].keys()) == {"name", "pax"}, pg)
+for _ in range(2):
+    rr = httpx.post(API + f"/api/public/inv/{slug}/rsvp", json={"name": "Tamu Satu", "attendance": "hadir", "pax": 2, "guest_token": g["token"]})
+check("repeat RSVP upserts for same guest", rr.status_code == 200 and len([x for x in cust.req("GET", f"/api/invitations/{inv2['id']}/guests").json()["rsvp"] if x["name"] == "Tamu Satu"]) == 1)
+check("guest wish accepted", httpx.post(API + f"/api/public/inv/{slug}/wishes", json={"name": "Tamu Satu", "message": "Selamat!"}).status_code == 200)
+check("wishes listed publicly without guest list", httpx.get(API + f"/api/public/inv/{slug}/wishes").json()["items"][0]["message"] == "Selamat!")
+check("guest list not public", httpx.get(API + f"/api/invitations/{inv2['id']}/guests").status_code == 401)
+check("unpublish removes snapshot", cust.req("POST", f"/api/invitations/{inv2['id']}/unpublish").status_code == 200 and "tidak tersedia" in httpx.get(API + f"/api/render/inv/{slug}").text)
+
+def zip_bytes(files):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        for n, c in files.items(): z.writestr(n, c)
+    return b.getvalue()
+imp = lambda content: admin.req("POST", "/api/admin/templates/import", content=content, headers={"content-type": "application/zip"})
+check("ZIP slip rejected", imp(zip_bytes({"../evil.js": "x", "manifest.json": "{}"})).status_code == 422)
+check("external dependency rejected", "eksternal" in imp(zip_bytes({"manifest.json": "{}", "index.html": "<head><script src='https://evil.example/x.js'></script></head>"})).text)
+check("unsafe SVG rejected", "SVG" in imp(zip_bytes({"manifest.json": "{}", "assets/a.svg": "<svg onload=alert(1)><script>1</script></svg>"})).text)
+check("fake image rejected", "tidak sesuai" in imp(zip_bytes({"assets/a.webp": "not an image"})).text)
+check("ZIP bomb ratio rejected", imp(zip_bytes({"big.txt": "A" * 5_000_000})).status_code == 422)
+check("non-zip rejected", imp(b"hello").status_code == 422)
+
+cfg = admin.req("GET", "/api/admin/config").json(); promo = cfg["promotion"]; st = cfg["promotion_state"]
+quota_test = st["paid"] + st["reserved"] + 3
+admin.req("PUT", "/api/admin/config", json={"promotion": {**promo, "quota": quota_test}})
+buyers = []
+for i in range(10):
+    b = S(); b.auth("/api/auth/register", {"email": f"b{i}_{rnd()}@test.local", "password": "Rahasia123", "name": f"B{i}"}); buyers.append(b)
+with cf.ThreadPoolExecutor(10) as ex:
+    outs = list(ex.map(lambda b: b.req("POST", "/api/orders", json={"package_code": "alive"}).json(), buyers))
+applied = sum(1 for x in outs if x.get("promo_applied"))
+check("concurrent promo reservations never exceed quota", applied == 3, f"applied={applied}")
+check("normal price after allocation exhausted", all(x["total"] == 149000 for x in outs if not x.get("promo_applied")))
+check("public remaining reflects reservations", httpx.get(API + "/api/public/config").json()["promotion"]["remaining"] == 0)
+admin.req("PUT", "/api/admin/config", json={"promotion": {**promo, "quota": 100}})
+
+ok = sum(1 for r in results if r[1]); print(f"\n{ok}/{len(results)} passed")
+json.dump([{"test": n, "passed": p, "info": str(i)} for n, p, i in results], open("/app/test_reports/worker_e2e.json", "w"), indent=2)

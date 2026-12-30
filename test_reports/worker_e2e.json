@@ -1,0 +1,187 @@
+[
+  {
+    "test": "admin login + role",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "customer register",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "customer forbidden from admin API",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "CSRF required on mutations",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "wrong password rejected",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "catalog has 9 published variations",
+    "passed": true,
+    "info": "9"
+  },
+  {
+    "test": "order uses server-side launch price",
+    "passed": true,
+    "info": "{'discount': 30000, 'entitlement_id': '6d6c8b1d9903033d85e4801d', 'expires_at': 1798618571679, 'id': '7d78f1131795d0788279da1d', 'invoice_number': 'RI-20261230-FB376LBE', 'normal_price': 79000, 'promo_applied': True, 'total': 49000}"
+  },
+  {
+    "test": "self-referral rejected",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "payment honestly reports not configured",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "restricted template blocked for Essential entitlement",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "draft created from pending entitlement",
+    "passed": true,
+    "info": "{'id': '0344e36ef9dd9f6a3a7789e9', 'slug': 'uji-draf-2335d'}"
+  },
+  {
+    "test": "entitlement single use",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "unpaid invitation cannot publish",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "theme switch to higher collection blocked",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "admin grants complimentary Story",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "save invitation data",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "ownership enforced",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "paid/complimentary invitation publishes",
+    "passed": true,
+    "info": "{'ok': True, 'revision': 1, 'slug': 'uji-terbit-6b39a'}"
+  },
+  {
+    "test": "published snapshot renders customer data",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "runtime CSP sandbox + no network",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "snapshot excludes private data",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "guest token unguessable (96-bit)",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "guest link resolves name only",
+    "passed": true,
+    "info": "{'guest': {'name': 'Tamu Satu', 'pax': 1}}"
+  },
+  {
+    "test": "repeat RSVP upserts for same guest",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "guest wish accepted",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "wishes listed publicly without guest list",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "guest list not public",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "unpublish removes snapshot",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "ZIP slip rejected",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "external dependency rejected",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "unsafe SVG rejected",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "fake image rejected",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "ZIP bomb ratio rejected",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "non-zip rejected",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "concurrent promo reservations never exceed quota",
+    "passed": true,
+    "info": "applied=3"
+  },
+  {
+    "test": "normal price after allocation exhausted",
+    "passed": true,
+    "info": ""
+  },
+  {
+    "test": "public remaining reflects reservations",
+    "passed": true,
+    "info": ""
+  }
+]

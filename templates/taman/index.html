@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Undangan</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/ryne-kit.js" defer></script>
+<script src="motion.js" defer></script>
+</head>
+<body class="locked">
+<div class="garden" aria-hidden="true">
+  <div class="layer l-garland" data-layer="garland"><div class="slot" data-ryne-slot="garland"><img src="assets/garland.webp" alt=""></div></div>
+  <div class="layer l-corner-left" data-layer="corner-left"><div class="slot" data-ryne-slot="corner-left"><img src="assets/corner.webp" alt=""></div></div>
+  <div class="layer l-corner-right" data-layer="corner-right"><div class="slot" data-ryne-slot="corner-right"><img src="assets/corner.webp" alt=""></div></div>
+  <canvas class="petals" id="petals"></canvas>
+</div>
+
+<section class="cover" id="cover">
+  <div class="arch-wrap" data-layer="arch">
+    <div class="arch-photo"><img src="assets/demo-cover.webp" alt="" data-bind-src="cover.photo"></div>
+    <div class="slot arch" data-ryne-slot="arch"><img src="assets/arch.webp" alt="">
+      <button class="hotspot" type="button" data-ryne-hotspot="open-seal" aria-label="Buka undangan"></button>
+    </div>
+  </div>
+  <div class="cover-copy">
+    <p class="small-caps" data-bind="invitation.title"></p>
+    <h1 class="names" data-bind="headline"></h1>
+    <p class="cover-date" data-bind="events.0.date" data-format="date-long"></p>
+    <div class="guest" data-if="guest.name"><span data-bind="labels.to"></span><strong data-bind="guest.name"></strong></div>
+    <button class="btn" id="open" type="button">Buka Undangan</button>
+  </div>
+</section>
+
+<main id="main">
+  <section class="panel intro" data-reveal>
+    <p class="small-caps">Assalamu'alaikum &amp; Salam Sejahtera</p>
+    <p class="lead" data-bind="labels.opening"></p>
+    <blockquote data-if="quote.text"><p data-bind="quote.text"></p><cite data-bind="quote.source"></cite></blockquote>
+  </section>
+
+  <section class="panel hosts">
+    <h2 class="title" data-bind="labels.hosts"></h2>
+    <div class="hosts-row" data-repeat="hosts" data-repeat-class="host">
+      <template>
+        <div class="host-card" data-reveal>
+          <div class="host-ring"><img data-if=".photo" data-bind-src=".photo" alt="" loading="lazy"><span data-if="!.photo" data-bind=".name" data-format="initial"></span></div>
+          <h3 data-bind=".full_name"></h3>
+          <p class="host-age" data-if=".age">Genap <span data-bind=".age"></span> tahun</p>
+          <p class="muted" data-if=".parents" data-bind=".parents"></p>
+        </div>
+      </template>
+    </div>
+  </section>
+
+  <section class="panel countdown-panel" data-reveal>
+    <p class="small-caps">Menuju hari bahagia</p>
+    <div class="countdown">
+      <div><b data-countdown="days">00</b><small>Hari</small></div>
+      <div><b data-countdown="hours">00</b><small>Jam</small></div>
+      <div><b data-countdown="minutes">00</b><small>Menit</small></div>
+      <div><b data-countdown="seconds">00</b><small>Detik</small></div>
+    </div>
+  </section>
+
+  <section class="panel events">
+    <h2 class="title" data-bind="labels.events"></h2>
+    <div class="event-list" data-repeat="events" data-repeat-class="ev">
+      <template>
+        <article class="event" data-reveal>
+          <h3 data-bind=".name"></h3>
+          <p class="event-date" data-bind=".date" data-format="date-long"></p>
+          <p class="event-time"><span data-bind=".start"></span> &ndash; <span data-bind=".end"></span> <span data-bind=".timezone"></span></p>
+          <p class="event-venue" data-bind=".venue.name"></p>
+          <p class="muted" data-bind=".venue.address"></p>
+          <button class="btn ghost" type="button" data-ryne-action="location.open">Petunjuk Lokasi</button>
+        </article>
+      </template>
+    </div>
+    <ul class="rundown" data-if="rundown" data-repeat="rundown" data-repeat-tag="li"><template><b data-bind=".time"></b><span data-bind=".title"></span></template></ul>
+  </section>
+
+  <section class="panel gallery" data-section="gallery" data-if="gallery">
+    <h2 class="title">Galeri</h2>
+    <div class="petal-grid" data-repeat="gallery" data-limit="8" data-repeat-class="pg"><template><figure data-reveal><img data-bind-src=".src" alt="" loading="lazy"></figure></template></div>
+  </section>
+
+  <section class="panel story" data-section="story" data-if="story">
+    <h2 class="title" data-bind="labels.story"></h2>
+    <div class="vine" data-repeat="story" data-repeat-class="leaf"><template><article data-reveal><span class="year" data-bind=".year"></span><h3 data-bind=".title"></h3><p class="muted" data-bind=".text"></p></article></template></div>
+  </section>
+
+  <section class="panel dress" data-section="dresscode" data-if="dresscode.text" data-reveal>
+    <h2 class="title">Dress Code</h2>
+    <p data-bind="dresscode.text"></p>
+    <div class="swatches" data-repeat="dresscode.colors"><template><i class="swatch" data-bind="."></i></template></div>
+  </section>
+
+  <section class="panel gift" data-section="gift" data-if="gift.accounts" data-reveal>
+    <h2 class="title">Kado Digital</h2>
+    <div data-repeat="gift.accounts" data-repeat-class="acc"><template><div class="card"><p class="small-caps" data-bind=".bank"></p><p class="acc-num" data-bind=".number"></p><p class="muted" data-bind=".holder"></p><button class="btn ghost" type="button" data-ryne-action="gift.copy">Salin Nomor</button></div></template></div>
+  </section>
+
+  <section class="panel rsvp" data-section="rsvp" data-if="rsvp.enabled" data-reveal>
+    <h2 class="title">Konfirmasi Kehadiran</h2>
+    <form data-ryne-form="rsvp">
+      <input name="name" required maxlength="80" placeholder="Nama Anda" aria-label="Nama">
+      <div class="choice">
+        <label><input type="radio" name="attendance" value="hadir" required><span>Hadir</span></label>
+        <label><input type="radio" name="attendance" value="tidak"><span>Berhalangan</span></label>
+        <label><input type="radio" name="attendance" value="ragu"><span>Ragu</span></label>
+      </div>
+      <select name="pax" aria-label="Jumlah tamu"><option value="1">1 orang</option><option value="2">2 orang</option><option value="3">3 orang</option></select>
+      <button class="btn" type="submit">Kirim</button>
+    </form>
+  </section>
+
+  <section class="panel wishes" data-section="wishes" data-if="wishes.enabled" data-reveal>
+    <h2 class="title">Doa &amp; Ucapan</h2>
+    <form data-ryne-form="wish">
+      <input name="name" required maxlength="80" placeholder="Nama" aria-label="Nama">
+      <textarea name="message" required maxlength="500" rows="3" placeholder="Tulis ucapan" aria-label="Ucapan"></textarea>
+      <button class="btn" type="submit">Kirim Ucapan</button>
+    </form>
+    <div class="wish-list" data-ryne-wishes></div>
+  </section>
+
+  <footer class="panel closing" data-reveal>
+    <p class="muted" data-bind="labels.closing"></p>
+    <h2 class="names" data-bind="headline"></h2>
+  </footer>
+</main>
+<button class="music" id="music" type="button" hidden aria-label="Musik"><i></i></button>
+</body>
+</html>
