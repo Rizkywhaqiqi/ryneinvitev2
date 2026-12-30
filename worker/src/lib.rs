@@ -30,6 +30,14 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if !path.starts_with("/api/") {
         return env.assets("ASSETS")?.fetch_request(req).await;
     }
+    // Public URL reachability probe only. Payment notifications remain signed POSTs.
+    if path == "/api/payments/doku/notification" {
+        match req.method() {
+            Method::Get => return security_headers(Response::from_json(&serde_json::json!({"ok":true}))?, &path),
+            Method::Head => return security_headers(Response::ok("")?, &path),
+            _ => {}
+        }
+    }
     let router = Router::new()
         .get_async("/api/health", |_, _| async { Response::from_json(&serde_json::json!({ "ok": true, "runtime": "rust-workers" })) })
         .post_async("/api/auth/register", auth::register)
