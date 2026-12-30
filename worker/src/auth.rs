@@ -26,15 +26,16 @@ pub fn hash_password(pw: &str) -> String {
 }
 pub fn verify_password(pw: &str, stored: &str) -> bool {
     let p: Vec<&str> = stored.split('$').collect();
-    if p.len() != 4 { return false; }
+    if p.len() != 4 || p[0] != "pbkdf2_sha256" { return false; }
     let iter: u32 = p[1].parse().unwrap_or(0);
     let (Ok(salt), Ok(hash)) = (B64.decode(p[2]), B64.decode(p[3])) else { return false };
+    if iter != ITER || salt.len() != 16 || hash.len() != 32 { return false; }
     let mut out = vec![0u8; hash.len()];
     pbkdf2::pbkdf2_hmac::<sha2::Sha256>(pw.as_bytes(), &salt, iter, &mut out);
     constant_eq(&out, &hash)
 }
 
-fn cookie(req: &Request, name: &str) -> Option<String> {
+pub(crate) fn cookie(req: &Request, name: &str) -> Option<String> {
     let raw = req.headers().get("cookie").ok().flatten()?;
     raw.split(';').find_map(|c| {
         let (k, v) = c.trim().split_once('=')?;
@@ -76,22 +77,36 @@ fn session_cookies(token: &str, csrf: &str, max_age: i64) -> (String, String) {
     )
 }
 
-async fn create_session(env: &Env, user_id: &str, body: Value) -> Result<Response> {
+async fn new_session(env: &Env, user_id: &str) -> Result<(String, String)> {
     let token = rand_hex(32);
     let csrf = rand_hex(16);
     exec(&db(env)?, "INSERT INTO sessions (id, user_id, csrf, expires_at, created_at) VALUES (?,?,?,?,?)",
         &[s(&sha256_hex(token.as_bytes())), s(user_id), s(&csrf), n(now_ms() + SESSION_MS), s(&now_iso())]).await?;
-    let (a, b) = session_cookies(&token, &csrf, SESSION_MS / 1000);
-    let mut resp = Response::from_json(&json!({ "user": body, "csrf": csrf }))?;
+    Ok((token, csrf))
+}
+
+fn attach_session(mut resp: Response, token: &str, csrf: &str) -> Result<Response> {
+    let (a, b) = session_cookies(token, csrf, SESSION_MS / 1000);
     resp.headers_mut().append("set-cookie", &a)?;
     resp.headers_mut().append("set-cookie", &b)?;
     Ok(resp)
 }
 
+async fn create_session(env: &Env, user_id: &str, body: Value) -> Result<Response> {
+    let (token, csrf) = new_session(env, user_id).await?;
+    let resp = Response::from_json(&json!({ "user": body, "csrf": csrf }))?;
+    attach_session(resp, &token, &csrf)
+}
+
+pub(crate) async fn redirect_session(env: &Env, user_id: &str, resp: Response) -> Result<Response> {
+    let (token, csrf) = new_session(env, user_id).await?;
+    attach_session(resp, &token, &csrf)
+}
+
 #[derive(Deserialize)]
 struct RegisterIn { email: String, password: String, name: String, referral: Option<String> }
 
-fn valid_email(e: &str) -> bool {
+pub(crate) fn valid_email(e: &str) -> bool {
     let e = e.trim();
     e.len() <= 120 && e.contains('@') && e.split('@').nth(1).map(|d| d.contains('.')).unwrap_or(false) && !e.contains(' ')
 }
@@ -109,8 +124,7 @@ pub async fn register(mut req: Request, ctx: Ctx) -> Result<Response> {
     if q_one(&d, "SELECT id FROM users WHERE email = ?", &[s(&email)]).await?.is_some() {
         return err(409, "Email sudah terdaftar");
     }
-    let admins = var(&ctx.env, "SUPERADMIN_EMAILS").to_lowercase();
-    let role = if admins.split(',').any(|a| a.trim() == email) { "superadmin" } else { "customer" };
+    let role = "customer"; // never grant privileges based on self-asserted email
     let referrer = match body.referral.as_deref().map(|r| r.trim().to_uppercase()).filter(|r| !r.is_empty()) {
         Some(code) => q_one(&d, "SELECT user_id FROM referral_codes WHERE code = ?", &[s(&code)]).await?.map(|_| code),
         None => None,
@@ -134,6 +148,7 @@ pub async fn login(mut req: Request, ctx: Ctx) -> Result<Response> {
     if rate_limited(&ctx.env, &format!("auth:{}", ip)).await { return err(429, "Terlalu banyak percobaan. Coba lagi nanti."); }
     let Ok(body) = req.json::<LoginIn>().await else { return err(400, "Data tidak valid") };
     let email = body.email.trim().to_lowercase();
+    if !valid_email(&email) || body.password.len() > 128 { return err(401, "Email atau kata sandi salah"); }
     let d = db(&ctx.env)?;
     let since = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64((now_ms() - 15 * 60 * 1000) as f64)).to_iso_string();
     let fails = q_one(&d, "SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'auth.login_failed' AND target = ? AND created_at > ?",
@@ -153,6 +168,9 @@ pub async fn login(mut req: Request, ctx: Ctx) -> Result<Response> {
 }
 
 pub async fn logout(req: Request, ctx: Ctx) -> Result<Response> {
+    if cookie(&req, "ri_session").is_some() {
+        let _u = crate::guard!(require_user(&req, &ctx.env).await);
+    }
     if let Some(tok) = cookie(&req, "ri_session") {
         exec(&db(&ctx.env)?, "UPDATE sessions SET revoked_at = ? WHERE id = ?", &[n(now_ms()), s(&sha256_hex(tok.as_bytes()))]).await?;
     }
@@ -185,7 +203,7 @@ pub async fn update_profile(mut req: Request, ctx: Ctx) -> Result<Response> {
         exec(&d, "UPDATE users SET name = ?, phone = ? WHERE id = ?", &[s(name), os(body.phone.as_deref()), s(&u.id)]).await?;
     }
     if let (Some(cur), Some(newp)) = (body.current_password, body.new_password) {
-        if newp.len() < 8 { return err(400, "Kata sandi baru minimal 8 karakter"); }
+        if newp.len() < 8 || newp.len() > 128 || cur.len() > 128 { return err(400, "Kata sandi baru minimal 8 karakter"); }
         let row = q_one(&d, "SELECT password_hash FROM users WHERE id = ?", &[s(&u.id)]).await?.unwrap_or(Value::Null);
         if !verify_password(&cur, &vs(&row, "password_hash")) { return err(400, "Kata sandi saat ini salah"); }
         d.batch(vec![

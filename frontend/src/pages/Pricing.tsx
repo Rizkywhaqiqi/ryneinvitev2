@@ -12,7 +12,7 @@ export default function Pricing() {
     ["Koleksi Alive", (p) => (p.rank >= 2 ? yes : no)],
     ["Koleksi Story", (p) => (p.rank >= 3 ? yes : no)],
     ["Tautan tamu personal, RSVP, ucapan", () => yes],
-    ["QR Guest Pass & check-in", (p) => (p.qr_enabled ? (p.qr_limit == null ? "Tersedia (kuota belum ditetapkan)" : `${p.qr_limit} pass`) : no)],
+    ["QR Guest Pass & check-in", (p) => (p.qr_enabled ? "Dalam pengembangan" : no)],
     ["Batas tamu", (p) => val(p.guest_limit)],
     ["Batas foto galeri", (p) => val(p.gallery_limit)],
     ["Penyimpanan", (p) => val(p.storage_mb, " MB")],

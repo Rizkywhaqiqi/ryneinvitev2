@@ -135,7 +135,7 @@ pub async fn publish(req: Request, ctx: Ctx) -> Result<Response> {
     let slug = vs(&inv, "slug");
     let snap = json!({ "invitation_id": id, "revision": rev, "template_version_id": vs(&theme, "template_version_id"), "active_until": active_until, "payload": payload });
     r2_put(&ctx.env.bucket("PRIVATE")?, &format!("snap/{}.json", slug), snap.to_string().into_bytes(), "application/json", None).await?;
-    exec(&d, "UPDATE invitations SET status = 'published', published_revision = ?, published_template_version_id = ?, published_at = ?, active_until = ?, updated_at = ? WHERE id = ?",
+    exec(&d, "UPDATE invitations SET status = 'published', published_revision = ?, published_template_version_id = ?, published_at = COALESCE(published_at, ?), active_until = ?, updated_at = ? WHERE id = ?",
         &[n(rev), s(&vs(&theme, "template_version_id")), s(&now_iso()), on(active_until), s(&now_iso()), s(&id)]).await?;
     purge_invitation(&ctx.env, &slug).await;
     audit(&ctx.env, Some(&u.id), "invitation.publish", &id, json!({ "revision": rev }), &client_ip(&req)).await;
@@ -179,15 +179,22 @@ pub async fn upload_media(mut req: Request, ctx: Ctx) -> Result<Response> {
     let max = if kind == "image" { 4 * 1024 * 1024 } else { 8 * 1024 * 1024 };
     if bytes.len() > max { return err(413, if kind == "image" { "Ukuran foto maksimal 4 MB" } else { "Ukuran musik maksimal 8 MB" }); }
     if kind == "audio" && vi(&inv, "music_upload") == 0 { return err(403, "Paket ini belum mendukung unggah musik sendiri"); }
-    let usage = q_one(&d, "SELECT COUNT(*) AS c, COALESCE(SUM(bytes),0) AS b FROM invitation_media WHERE invitation_id = ? AND kind = 'image'", &[s(&id)]).await?.unwrap_or(json!({}));
+    let usage = q_one(&d, "SELECT COALESCE(SUM(CASE WHEN kind = 'image' THEN 1 ELSE 0 END),0) AS c, COALESCE(SUM(bytes),0) AS b FROM invitation_media WHERE invitation_id = ?", &[s(&id)]).await?.unwrap_or(json!({}));
     if kind == "image" { if let Some(limit) = voi(&inv, "gallery_limit") { if vi(&usage, "c") >= limit { return err(403, "Batas jumlah foto paket ini telah tercapai"); } } }
     if let Some(mb) = voi(&inv, "storage_mb") { if vi(&usage, "b") + bytes.len() as i64 > mb * 1024 * 1024 { return err(403, "Kuota penyimpanan paket ini telah penuh"); } }
     let mid = new_id();
     let key = format!("media/{}/{}.{}", id, mid, ext_for(ct));
     let size = bytes.len() as i64;
-    r2_put(&ctx.env.bucket("PUBLIC")?, &key, bytes, ct, Some("public, max-age=31536000, immutable")).await?;
-    exec(&d, "INSERT INTO invitation_media (id, invitation_id, user_id, r2_key, kind, content_type, bytes, created_at) VALUES (?,?,?,?,?,?,?,?)",
-        &[s(&mid), s(&id), s(&u.id), s(&key), s(kind), s(ct), n(size), s(&now_iso())]).await?;
+    let storage = voi(&inv, "storage_mb").map(|mb| mb * 1024 * 1024);
+    let gallery = voi(&inv, "gallery_limit");
+    let changed = exec(&d, "INSERT INTO invitation_media (id, invitation_id, user_id, r2_key, kind, content_type, bytes, created_at) SELECT ?,?,?,?,?,?,?,? WHERE (? IS NULL OR COALESCE((SELECT SUM(bytes) FROM invitation_media WHERE invitation_id = ?),0) + ? <= ?) AND (? <> 'image' OR ? IS NULL OR (SELECT COUNT(*) FROM invitation_media WHERE invitation_id = ? AND kind = 'image') < ?)",
+        &[s(&mid), s(&id), s(&u.id), s(&key), s(kind), s(ct), n(size), s(&now_iso()),
+          on(storage), s(&id), n(size), on(storage), s(kind), on(gallery), s(&id), on(gallery)]).await?;
+    if changed != 1 { return err(403, "Kuota media paket ini telah penuh"); }
+    if let Err(e) = r2_put(&ctx.env.bucket("PUBLIC")?, &key, bytes, ct, Some("public, max-age=31536000, immutable")).await {
+        exec(&d, "DELETE FROM invitation_media WHERE id = ?", &[s(&mid)]).await?;
+        return Err(e);
+    }
     ok(json!({ "id": mid, "url": format!("/api/pub/{}", key), "kind": kind }))
 }
 
@@ -262,9 +269,9 @@ pub async fn public_guest(req: Request, ctx: Ctx) -> Result<Response> {
     let slug = ctx.param("slug").cloned().unwrap_or_default();
     let token = query_param(&req, "to").unwrap_or_default();
     if token.len() != 24 { return ok(json!({ "guest": null })); }
-    let row = q_one(&db(&ctx.env)?, "SELECT g.name, g.pax FROM guests g JOIN invitations i ON i.id = g.invitation_id WHERE g.token = ? AND i.slug = ? AND i.status = 'published' AND i.deleted_at IS NULL", &[s(&token), s(&slug)]).await?;
+    let row = q_one(&db(&ctx.env)?, "SELECT g.name, g.pax FROM guests g JOIN invitations i ON i.id = g.invitation_id WHERE g.token = ? AND i.slug = ? AND i.status = 'published' AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until > ?)", &[s(&token), s(&slug), n(now_ms())]).await?;
     let mut r = Response::from_json(&json!({ "guest": row }))?;
-    r.headers_mut().set("cache-control", "private, max-age=300")?;
+    r.headers_mut().set("cache-control", "private, no-store")?;
     Ok(r)
 }
 

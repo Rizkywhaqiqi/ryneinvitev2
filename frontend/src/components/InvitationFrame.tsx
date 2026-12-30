@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { api, apiUrl } from "../lib/api.ts";
+import { api, apiUrl } from "../lib/api";
 
-const MAPS = /^https:\/\/((www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?waze\.com)/;
+function allowedMap(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+    const h = u.hostname;
+    if (["maps.google.com", "maps.google.co.id", "maps.app.goo.gl", "waze.com", "www.waze.com"].includes(h)) return true;
+    if (h === "goo.gl") return u.pathname.startsWith("/maps/");
+    return ["google.com", "www.google.com", "google.co.id", "www.google.co.id"].includes(h) &&
+      (u.pathname === "/maps" || u.pathname.startsWith("/maps/"));
+  } catch { return false; }
+}
 
 type Props = {
   src: string; title: string; className?: string;
@@ -32,7 +42,7 @@ export default function InvitationFrame({ src, title, className, live, data, the
           case "location.open": {
             const events = ((d as any)?.events) || [];
             const url = String(events[p.event | 0]?.venue?.map_url || p.url || "");
-            if (!MAPS.test(url)) return reply(false, null, "Tautan lokasi belum diatur atau tidak didukung");
+            if (!allowedMap(url)) return reply(false, null, "Tautan lokasi belum diatur atau tidak didukung");
             window.open(url, "_blank", "noopener,noreferrer");
             return reply(true);
           }

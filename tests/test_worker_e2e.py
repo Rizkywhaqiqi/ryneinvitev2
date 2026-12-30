@@ -1,9 +1,11 @@
 """Executed acceptance checks against the local Rust Worker (wrangler dev). Run: python3 /app/tests/test_worker_e2e.py"""
-import concurrent.futures as cf, io, json, random, string, sys, zipfile
+import concurrent.futures as cf, io, json, os, random, string, sys, zipfile
 import httpx
 
 API = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8787"
-ADMIN = ("admin.test@ryneinvite.local", "RyneAdmin#2026")
+ADMIN = (os.environ["RYNE_TEST_ADMIN_EMAIL"], os.environ["RYNE_TEST_ADMIN_PASSWORD"])
+if not API.startswith(("http://localhost:", "http://127.0.0.1:")):
+    raise SystemExit("Run this destructive acceptance suite only on a disposable local database.")
 results = []
 
 
