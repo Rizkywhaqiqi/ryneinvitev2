@@ -95,11 +95,25 @@ async fn exchange(code: &str, c: &Config, verifier: &str) -> Result<Value> {
     let form = url.query().unwrap_or("").to_string();
     let headers = Headers::new();
     headers.set("content-type", "application/x-www-form-urlencoded")?;
+    // Manual redirect handling works on the pinned Workers compatibility date.
+    // Never follow redirects with the authorization code or client secret; require HTTP 200.
     let mut init = RequestInit::new();
     init.with_method(Method::Post).with_headers(headers).with_body(Some(JsValue::from_str(&form)))
-        .with_redirect(RequestRedirect::Error);
+        .with_redirect(RequestRedirect::Manual);
     let mut response = Fetch::Request(Request::new_with_init(TOKEN, &init)?).send().await?;
-    if response.status_code() != 200 { return Err(Error::RustError("Google exchange failed".into())); }
+    if response.status_code() != 200 {
+        let status = response.status_code();
+        // Allowlist only the error category, never log provider bodies, codes, tokens or secrets.
+        let category = match response.json::<Value>().await.ok().as_ref().and_then(|v| v["error"].as_str()) {
+            Some("invalid_client") => "invalid_client",
+            Some("invalid_grant") => "invalid_grant",
+            Some("redirect_uri_mismatch") => "redirect_uri_mismatch",
+            Some("unauthorized_client") => "unauthorized_client",
+            _ => "other",
+        };
+        console_warn!("oauth.exchange_http_status={} category={}", status, category);
+        return Err(Error::RustError("Google exchange failed".into()));
+    }
     response.json().await
 }
 
@@ -150,9 +164,9 @@ async fn verify_id_token(token: &str, c: &Config, nonce: &str) -> Result<Option<
     if header["alg"].as_str() != Some("RS256") || !claims_valid(&claims, &c.client, nonce, now_ms() / 1000) { return Ok(None); }
     let Some(kid) = header["kid"].as_str() else { return Ok(None) };
     let mut init = RequestInit::new();
-    init.with_method(Method::Get).with_redirect(RequestRedirect::Error);
+    init.with_method(Method::Get).with_redirect(RequestRedirect::Manual);
     let mut response = Fetch::Request(Request::new_with_init(JWKS, &init)?).send().await?;
-    if response.status_code() != 200 { return Ok(None); }
+    if response.status_code() != 200 { console_warn!("oauth.jwks_http_status={}", response.status_code()); return Ok(None); }
     let keys: Value = response.json().await?;
     let Some(jwk) = keys["keys"].as_array().and_then(|ks| ks.iter().find(|k|
         k["kid"].as_str() == Some(kid) && k["kty"].as_str() == Some("RSA")
@@ -176,10 +190,10 @@ pub async fn callback(req: Request, ctx: Ctx) -> Result<Response> {
     let code = query_param(&req, "code").unwrap_or_default();
     if code.is_empty() || code.len() > 4096 { return finish_error("invalid"); }
     let tokens = match exchange(&code, &c, &vs(&attempt, "code_verifier")).await {
-        Ok(t) => t, Err(_) => return finish_error("failed")
+        Ok(t) => t, Err(_) => { console_warn!("oauth.failure_stage=exchange"); return finish_error("failed"); }
     };
     let claims = match verify_id_token(&vs(&tokens, "id_token"), &c, &vs(&attempt, "nonce")).await {
-        Ok(Some(v)) => v, _ => return finish_error("failed")
+        Ok(Some(v)) => v, _ => { console_warn!("oauth.failure_stage=identity"); return finish_error("failed"); }
     };
     let sub = vs(&claims, "sub");
     let email = vs(&claims, "email").trim().to_lowercase();
@@ -203,7 +217,7 @@ pub async fn callback(req: Request, ctx: Ctx) -> Result<Response> {
             stmt(&d, "INSERT INTO users (id,email,name,password_hash,role,referred_by,created_at) VALUES (?,?,?,'google-only','customer',?,?)", &[s(&id), s(&email), s(name), os(referred_by), s(&now)])?,
             stmt(&d, "INSERT INTO auth_identities (provider,subject,user_id,created_at) VALUES ('google',?,?,?)", &[s(&sub), s(&id), s(&now)])?,
             stmt(&d, "INSERT INTO referral_codes (user_id,code,created_at) VALUES (?,?,?)", &[s(&id), s(&rand_code(7)), s(&now)])?,
-        ]).await.is_err() { return finish_error("failed"); }
+        ]).await.is_err() { console_warn!("oauth.failure_stage=account_create"); return finish_error("failed"); }
         id
     };
     audit(&ctx.env, Some(&user_id), "auth.google_login", &user_id, json!({}), &client_ip(&req)).await;
