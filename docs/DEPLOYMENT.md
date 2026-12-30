@@ -48,3 +48,15 @@ Official docs:
 - https://developers.doku.com/accept-payments/doku-checkout/integration-guide/backend-integration
 - https://developers.doku.com/get-started-with-doku-api/notification/best-practice
 - https://developers.cloudflare.com/workers/configuration/secrets/
+
+## 4. Initial template product catalog
+
+D1 schema/seed establishes categories and packages but does not populate the catalog assets. Build the built-in packages from the repository, not from Emergent-specific paths:
+
+```sh
+python -m pip install 'Pillow>=11,<14'
+python templates/tools/build.py
+python tests/test_template_packs.py
+```
+
+This produces three master ZIPs in `templates/dist/masters/` and nine theme asset ZIPs in `templates/dist/themes/`. These files are for admin, not customer downloads. In the staging Studio, import a master, inspect the validation report and preview it, approve it, then import and publish its themes. Repeat for the remaining masters. Verify each published template on phone/desktop. The local-only seed script requires an explicitly approved development admin and review opt-in; it never creates an admin by registering an email. Do not run it on production.

@@ -1,8 +1,9 @@
-"""Builds master template ZIPs and theme asset packs from /app/templates sources."""
+"""Builds master template ZIPs and theme asset packs from the repository templates directory."""
 import io, json, os, shutil, zipfile
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
-ROOT = "/app/templates"
+ROOT = str(Path(__file__).resolve().parents[1])
 SRC = f"{ROOT}/_src/out"
 DIST = f"{ROOT}/dist"
 CATS = {"wedding": ("wed", "pernikahan"), "engagement": ("eng", "lamaran"), "birthday": ("bday", "ulang-tahun")}

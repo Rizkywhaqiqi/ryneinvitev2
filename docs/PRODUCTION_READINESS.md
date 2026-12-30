@@ -22,9 +22,10 @@ Audit baseline: main commit 2c1181084775a0dbcabe61f923b360b6806ce2ca. This branc
 | P1 | Expired guest token response / loose map checks / CSRF logout | Check active_until, no-store, strict host allowlist and session CSRF |
 | P1 | Price advertised unfinished QR | Label QR as in development wherever package cards/comparison appear |
 | P0 | Missing reproducible checks and secret hygiene | CI, root ignore, deployment manual and isolated migration tests |
+| P0 | Template build and seed hardcoded to Emergent path | Portable ZIP builder, explicit local admin-only seeding, CI pack contract tests |
 
 ## Still required, in launch order
-1. **Build and staging:** run CI with exact lockfiles; set up actual Cloudflare staging Worker/D1/R2, validate bindings and migration history. The current environment does not provide Cargo or the matching frontend dependency set. Confirm secured admin bootstrap, real Google callback, suspended accounts, concurrency/replay, and legacy collision handling; email/password verification and recovery still need implementation.
+1. **Build and staging:** run CI with exact lockfiles; set up actual Cloudflare staging Worker/D1/R2, validate bindings and migration history. The initial CI run passed exact frontend dependency and Rust checks; staging remains untested. Confirm secured admin bootstrap, real Google callback, suspended accounts, concurrency/replay, and legacy collision handling; email/password verification and recovery still need implementation.
 2. **DOKU:** confirm merchant sandbox response header/URL shape, status polling, uncertain request recovery, provider expiry checks, refund handling, settlement, and duplicate/delayed notifications. The sandbox adapter intentionally cannot process production payments and holds unresolved promo reservations; safe reconciliation/release is not yet implemented. The public browser redirect must never unlock an entitlement.
 3. **Paid entitlements and limits:** choose final quotas; snapshot package rights at payment, enforce data-level gallery/music refs and guest/QR limits. Current code joins dynamic package configuration. Upgrade/renewal, archive and paid entitlements on old versions require tests. Verify no customer can replace data with references to someone else's media.
 4. **Media:** draft and published media separate; current objects are addressable through public proxy even before publishing. Private draft access, ownership-safe manifest, media deletion/replacement, quota reconciliation after interrupted upload, file dimensions/decoding, R2 orphan cleanup, published asset lifecycle/retention. Set upload limits before reading request bodies and cap anonymous requests.
@@ -35,5 +36,6 @@ Audit baseline: main commit 2c1181084775a0dbcabe61f923b360b6806ce2ca. This branc
 
 ## Validation for this audit
 - Offline SQLite migrations and payment-state/identity invariants: 4 tests PASS (not a Cloudflare test).
-- TypeScript check on available local dependency set: PASS. Exact lockfile build cannot be confirmed in this workspace (missing autoprefixer and matching Vite). CI added to run exact versions.
-- Rust WASM build, browser end-to-end, real Google OAuth, DOKU sandbox and Cloudflare deployment: NOT RUN. Do not merge/release until CI and staging pass.
+- TypeScript check and Vite build with the actual lockfile: PASS in GitHub Actions initial run 52769882401.
+- Rust check, release WASM compilation and Rust unit tests (4/4): PASS in GitHub Actions initial run 52769882401. Database CI job also passed. New portable pack build/contract check added in follow-up commit.
+- Browser end-to-end, real Google OAuth, DOKU sandbox and Cloudflare deploy: NOT RUN. Do not release until staging passes.
