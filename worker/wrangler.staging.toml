@@ -20,7 +20,7 @@ run_worker_first = ["/api/*"]
 PUBLIC_ORIGIN = "https://ryneinvite-staging.ryneproject.workers.dev"
 RUNTIME_ORIGIN = "https://ryneinvite-staging.ryneproject.workers.dev"
 DOKU_ENV = "sandbox"
-DOKU_SANDBOX_ENABLED = "false"
+DOKU_SANDBOX_ENABLED = "true"
 
 [[d1_databases]]
 binding = "DB"
