@@ -26,7 +26,7 @@ pub fn extract(bytes: &[u8], allowed_ext: &[&str]) -> std::result::Result<Extrac
     let mut names = vec![];
     for i in 0..zip.len() {
         let f = zip.by_index_raw(i).map_err(|_| "Entri ZIP rusak".to_string())?;
-        names.push((f.name().to_string(), f.is_dir()));
+        names.push((f.name().map_err(|_| "Nama entri ZIP tidak valid".to_string())?.into_owned(), f.is_dir()));
     }
     let prefix = {
         let firsts: Vec<&str> = names.iter().filter(|(n, _)| !n.starts_with("__MACOSX")).map(|(n, _)| n.split('/').next().unwrap_or("")).collect();
@@ -37,7 +37,7 @@ pub fn extract(bytes: &[u8], allowed_ext: &[&str]) -> std::result::Result<Extrac
     let mut seen = std::collections::HashSet::new();
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|_| "Entri ZIP rusak".to_string())?;
-        let raw = f.name().to_string();
+        let raw = f.name().map_err(|_| "Nama entri ZIP tidak valid".to_string())?.into_owned();
         if f.is_dir() || raw.starts_with("__MACOSX") || raw.ends_with(".DS_Store") { continue; }
         if f.enclosed_name().is_none() || raw.contains("..") || raw.starts_with('/') || raw.contains('\\') || raw.contains(':') {
             return Err(format!("Path berbahaya ditolak: {}", raw));
