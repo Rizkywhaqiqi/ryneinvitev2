@@ -27,9 +27,35 @@ fn signature(client: &str, id: &str, stamp_type: &str, stamp: &str, target: &str
 }
 fn header(h: &Headers, name: &str) -> String { h.get(name).ok().flatten().unwrap_or_default() }
 fn safe_payment_url(raw: &str) -> bool {
-    Url::parse(raw).ok().map(|u| u.scheme() == "https" && u.host_str() == Some("sandbox.doku.com")
-        && u.username().is_empty() && u.password().is_none() && u.port().is_none()
-        && u.path().starts_with("/checkout-link-v2/")).unwrap_or(false)
+    Url::parse(raw).ok().map(|u| {
+        let checkout_route = ["/checkout-link-v2/", "/checkout/link/"].iter().any(|prefix| {
+            u.path().strip_prefix(*prefix).map(|suffix| !suffix.is_empty()).unwrap_or(false)
+        });
+        u.scheme() == "https" && u.host_str() == Some("sandbox.doku.com")
+            && u.username().is_empty() && u.password().is_none() && u.port().is_none()
+            && checkout_route
+    }).unwrap_or(false)
+}
+// Use only the signed response from the sandbox API. DOKU documents the canonical
+// checkout-link-v2 URL with its token_id as the final path segment. If a new URL
+// variant is not allowlisted, never redirect to it; use the canonical sandbox
+// route with the authenticated token instead. The order is still matched below.
+fn checkout_payment_url(payment: &Value) -> (Option<String>, &'static str) {
+    let raw = payment["url"].as_str().unwrap_or("");
+    let alternate = payment["checkout_url"].as_str().unwrap_or("");
+    if !raw.is_empty() && !alternate.is_empty() && raw != alternate {
+        return (None, "conflicting_urls");
+    }
+    let candidate = if raw.is_empty() { alternate } else { raw };
+    if safe_payment_url(candidate) {
+        return (Some(candidate.to_owned()), "provider_url");
+    }
+    let token = payment["token_id"].as_str().unwrap_or("");
+    if (16..=256).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        let canonical = format!("https://sandbox.doku.com/checkout-link-v2/{}",token);
+        if safe_payment_url(&canonical) { return (Some(canonical), "canonical_token"); }
+    }
+    (None, if candidate.is_empty() { "missing_url_and_token" } else { "unrecognized_url_and_token" })
 }
 // IDR orders contain whole rupiah. Some provider responses serialize whole values
 // with a decimal suffix (e.g. 149000.00). Never round fractional payments.
@@ -112,18 +138,20 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     }
     let data: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let response = &data["response"];
-    let url = response["payment"]["url"].as_str().unwrap_or("");
-    let url_ok = safe_payment_url(url);
+    let (validated_url, url_mode) = checkout_payment_url(&response["payment"]);
+    let url_ok = validated_url.is_some();
     let invoice_ok = response["order"]["invoice_number"].as_str() == Some(invoice.as_str());
     let amount_ok = amount(&response["order"]["amount"]) == Some(total);
     let currency_ok = response["order"].get("currency").map(|v| v.as_str() == Some("IDR")).unwrap_or(true);
     if !url_ok || !invoice_ok || !amount_ok || !currency_ok {
         // Diagnostic flags only: never log invoice, tokens, provider body or credentials.
-        console_warn!("doku.checkout_stage=checkout_fields url_ok={} invoice_ok={} amount_ok={} currency_ok={} amount_is_number={} amount_is_string={}", url_ok, invoice_ok, amount_ok, currency_ok, response["order"]["amount"].is_number(), response["order"]["amount"].is_string());
+        console_warn!("doku.checkout_stage=checkout_fields url_ok={} invoice_ok={} amount_ok={} currency_ok={} amount_is_number={} amount_is_string={} url_mode={}", url_ok, invoice_ok, amount_ok, currency_ok, response["order"]["amount"].is_number(), response["order"]["amount"].is_string(), url_mode);
         return err(502,"Rincian pembayaran DOKU tidak sesuai. Hubungi pengelola.");
     }
+    let Some(url) = validated_url else { return err(502,"Tautan pembayaran DOKU belum dapat diverifikasi."); };
+    console_warn!("doku.checkout_stage=checkout_verified url_mode={}",url_mode);
     // A concurrent SUCCESS event must never be overwritten by pending.
-    exec(&d,"UPDATE payments SET status='pending',payment_url=?,updated_at=? WHERE id=? AND status='created'",&[s(url),s(&now_iso()),s(&payment_id)]).await?;
+    exec(&d,"UPDATE payments SET status='pending',payment_url=?,updated_at=? WHERE id=? AND status='created'",&[s(&url),s(&now_iso()),s(&payment_id)]).await?;
     ok(json!({"payment_url":url}))
 }
 
@@ -174,6 +202,21 @@ mod tests {
         assert!(safe_payment_url("https://sandbox.doku.com/checkout-link-v2/token"));
         assert!(!safe_payment_url("https://sandbox.doku.com.evil.test/checkout-link-v2/token"));
         assert!(!safe_payment_url("https://sandbox.doku.com@evil.test/checkout-link-v2/token"));
+    }
+    #[test]
+    fn signed_checkout_url_uses_only_sandbox_routes() {
+        let token = "abc123def456ghi789";
+        assert!(safe_payment_url("https://sandbox.doku.com/checkout/link/abc123"));
+        assert!(!safe_payment_url("https://sandbox.doku.com/checkout-link-v2/"));
+        assert!(!safe_payment_url("https://sandbox.doku.com/redirect?url=https://evil.test"));
+        assert!(!safe_payment_url("https://jokul.doku.com/checkout-link-v2/token"));
+        assert!(!safe_payment_url("http://sandbox.doku.com/checkout-link-v2/token"));
+        let (url, mode) = checkout_payment_url(&json!({"url":"https://unknown.test/not-used","token_id":token}));
+        assert_eq!(mode,"canonical_token");
+        assert_eq!(url.as_deref(),Some("https://sandbox.doku.com/checkout-link-v2/abc123def456ghi789"));
+        assert!(checkout_payment_url(&json!({"url":"https://evil.test","token_id":"../../evil.test"})).0.is_none());
+        assert!(checkout_payment_url(&json!({"url":"https://evil.test","checkout_url":"https://sandbox.doku.com/checkout-link-v2/token","token_id":token})).0.is_none());
+        assert_eq!(checkout_payment_url(&json!({"checkout_url":"https://sandbox.doku.com/checkout-link-v2/token"})).1,"provider_url");
     }
     #[test]
     fn signature_changes_with_body_and_path() {
