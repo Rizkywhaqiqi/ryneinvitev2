@@ -41,6 +41,11 @@ check("profile not partially saved",cust.req("GET","/api/auth/me").json()["user"
 check("profile persists phone",cust.req("PUT","/api/auth/profile",json={"phone":"+62 812 1234 5678"}).status_code==200 and cust.req("GET","/api/auth/me").json()["user"]["phone"]=="+62 812 1234 5678")
 check("expired session can clear cookies",httpx.post(API+"/api/auth/logout",headers={"Cookie":"ri_session=invalid"}).status_code==200)
 
+check("public API excluded from indexing","noindex" in httpx.get(API+"/api/public/catalog").headers.get("x-robots-tag",""))
+check("SPA headers block clickjacking",httpx.get(API+"/").headers.get("x-frame-options")=="DENY")
+check("SPA CSP restricts executable scripts","script-src 'self'" in httpx.get(API+"/").headers.get("content-security-policy",""))
+check("private invitation shell excluded from indexing","noindex" in httpx.get(API+"/u/privacy-probe").headers.get("x-robots-tag",""))
+
 cat = httpx.get(API + "/api/public/catalog").json()["items"]
 check("catalog has 9 published variations", len(cat) == 9, len(cat))
 # Music Library uses original shared files, not private invitation media.

@@ -54,11 +54,13 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 export function RequireAuth({ children, admin }: { children: ReactNode; admin?: boolean }) {
-  const { user, loading } = useApp();
+  const { user, loading, sessionError, refresh } = useApp();
   const loc = useLocation();
   if (loading) return <div className="p-20 text-center text-stone">Memuat…</div>;
+  if (sessionError) return <div className="mx-auto max-w-md p-8"><div className="glass p-6"><p role="alert">{sessionError}</p><button className="btn-ghost mt-4" onClick={refresh}>Coba lagi</button></div></div>;
   if (!user) return <Navigate replace to={`/masuk?next=${encodeURIComponent(loc.pathname + loc.search)}`} />;
   if (admin && user.role !== "superadmin") return <div className="p-20 text-center" data-testid="access-denied">Akses ditolak.</div>;
   return <>{children}</>;
 }
+
 

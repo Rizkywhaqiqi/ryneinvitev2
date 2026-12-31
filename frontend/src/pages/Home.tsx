@@ -7,14 +7,14 @@ import { CATEGORY_LABEL } from "../lib/api";
 import { FAQS } from "./Info";
 
 export default function Home() {
-  const { catalog, config } = useApp();
+  const { catalog, config, configLoading, configError, refreshConfig } = useApp();
   const featured = useMemo(() => {
     const byMaster = new Map<string, typeof catalog[number]>();
     [...catalog].sort((a, b) => (a.category_code === "wedding" ? 0 : 1) - (b.category_code === "wedding" ? 0 : 1)).forEach((c) => { if (!byMaster.has(c.master_name)) byMaster.set(c.master_name, c); });
     return Array.from(byMaster.values());
   }, [catalog]);
   const [active, setActive] = useState(0);
-  const cur = featured[active];
+  const cur = featured[active] || featured[0];
   return (
     <div className="overflow-x-clip">
       <section className="mx-auto grid max-w-6xl gap-12 px-6 pb-24 pt-16 lg:grid-cols-[1.15fr_.85fr] lg:pt-24">
@@ -38,7 +38,7 @@ export default function Home() {
           <div className="absolute -inset-10 -z-10 rounded-full bg-ember/10 blur-3xl" />
           <div className="phone reveal" style={{ ["--d" as string]: 2 }}>
             {cur ? <InvitationFrame key={cur.slug} src={`/api/render/theme/${cur.slug}`} title={`Pratinjau ${cur.name}`} className="h-[640px] w-full bg-white" testId="hero-live-preview" />
-              : <div className="screen h-[640px] bg-mist" />}
+              : <div className="screen flex h-[640px] flex-col items-center justify-center gap-4 bg-mist p-6 text-center text-stone"><p>{configError ? "Pratinjau belum tersedia." : configLoading ? "Memuat koleksi…" : "Koleksi akan segera hadir."}</p>{configError && <button className="btn-ghost" onClick={() => refreshConfig().catch(() => {})}>Coba lagi</button>}</div>}
           </div>
           {cur && <p className="mt-4 text-center text-sm text-stone">Pratinjau langsung: <Link to={`/template/${cur.slug}`} className="text-ink underline underline-offset-4">{cur.name}</Link></p>}
         </div>
@@ -87,3 +87,4 @@ export default function Home() {
     </div>
   );
 }
+

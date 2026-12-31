@@ -20,6 +20,7 @@ fn security_headers(mut resp: Response, path: &str) -> Result<Response> {
         if h.get("content-security-policy")?.is_none() { h.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'")?; }
     }
     h.set("x-content-type-options", "nosniff")?;
+    h.set("x-robots-tag","noindex, nofollow")?;
     if h.get("referrer-policy")?.is_none() { h.set("referrer-policy", "no-referrer")?; }
     if h.get("cache-control")?.is_none() { h.set("cache-control", "no-store")?; }
     Ok(resp)
@@ -122,5 +123,6 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     };
     security_headers(resp, &path)
 }
+
 
 
