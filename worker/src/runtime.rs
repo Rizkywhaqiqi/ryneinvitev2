@@ -159,10 +159,12 @@ pub async fn demo_payload(d: &D1Database, theme: &Value, mode: &str, origin: &st
     data["invitation"]["category"] = json!(vs(theme, "category_code"));
     let overrides: Value = serde_json::from_str(&vs(theme, "overrides_json")).unwrap_or(json!({}));
     let assets: Value = serde_json::from_str(&vs(theme, "assets_json")).unwrap_or(json!({}));
-    Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "parentOrigin": origin }))
+    let manifest: Value = serde_json::from_str(&vs(theme, "manifest_json")).unwrap_or(json!({}));
+    let background_photo = crate::customer_data::supports_background(&manifest);
+    Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "master": manifest["id"], "background_photo": background_photo, "parentOrigin": origin }))
 }
 
-const THEME_Q: &str = "SELECT t.*, v.status AS version_status, v.assets_json FROM themes t JOIN template_versions v ON v.id = t.template_version_id";
+const THEME_Q: &str = "SELECT t.*, v.status AS version_status, v.assets_json, v.manifest_json FROM themes t JOIN template_versions v ON v.id = t.template_version_id";
 
 pub async fn render_theme(req: Request, ctx: Ctx) -> Result<Response> {
     let slug = ctx.param("slug").cloned().unwrap_or_default();
@@ -188,7 +190,7 @@ pub async fn render_version(req: Request, ctx: Ctx) -> Result<Response> {
     let Some(v) = q_one(&d, "SELECT status, manifest_json, assets_json FROM template_versions WHERE id = ?", &[s(&vid)]).await? else { return err(404, "Tidak ditemukan") };
     let manifest: Value = serde_json::from_str(&vs(&v, "manifest_json")).unwrap_or(json!({}));
     let cat = manifest["category"].as_str().unwrap_or("wedding").to_string();
-    let fake = json!({ "category_code": cat, "demo_json": "{}", "overrides_json": "{}", "assets_json": vs(&v, "assets_json") });
+    let fake = json!({ "category_code": cat, "demo_json": "{}", "overrides_json": "{}", "assets_json": vs(&v, "assets_json"), "manifest_json": vs(&v, "manifest_json") });
     let payload = demo_payload(&d, &fake, "preview", &origin(&ctx.env)).await?;
     let st = vs(&v, "status");
     let Some(index) = load_index(&ctx.env, &vid, st != "approved").await? else { return err(404, "Berkas tidak ditemukan") };
@@ -219,8 +221,9 @@ pub async fn invitation_payload(d: &D1Database, inv: &Value, mode: &str, origin:
     let overrides: Value = serde_json::from_str(&vs(inv, "overrides_json")).unwrap_or(json!({}));
     let assets: Value = serde_json::from_str(&vs(inv, "assets_json")).unwrap_or(json!({}));
     let manifest: Value = serde_json::from_str(&vs(inv, "manifest_json")).unwrap_or(json!({}));
-    if manifest["id"] != "serat" { if let Some(obj) = data.as_object_mut() { obj.remove("background"); } }
-    Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "master": manifest["id"], "parentOrigin": origin }))
+    let background_photo = crate::customer_data::supports_background(&manifest);
+    if !background_photo { if let Some(obj) = data.as_object_mut() { obj.remove("background"); } }
+    Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "master": manifest["id"], "background_photo": background_photo, "parentOrigin": origin }))
 }
 
 pub async fn render_invitation(_req: Request, ctx: Ctx) -> Result<Response> {

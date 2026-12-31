@@ -77,7 +77,7 @@ pub async fn detail(req: Request, ctx: Ctx) -> Result<Response> {
     let fields = q_one(&d, "SELECT fields_json FROM event_categories WHERE code = ?", &[s(&vs(&inv, "category_code"))]).await?.map(|r| serde_json::from_str::<Value>(&vs(&r, "fields_json")).unwrap_or(json!([]))).unwrap_or(json!([]));
     let media = q_all(&d, "SELECT id, r2_key, kind, bytes, created_at FROM invitation_media WHERE invitation_id = ? ORDER BY created_at", &[s(&id)]).await?;
     let preview_token = sign_token(&ctx.env, &format!("inv:{}", id), 30 * 60 * 1000);
-    ok(json!({ "invitation": inv, "theme": { "slug": vs(&theme, "slug"), "name": vs(&theme, "name"), "collection": vs(&theme, "collection"), "master": manifest["id"], "capabilities": manifest["capabilities"], "optional_sections": manifest["optional_sections"] }, "labels": labels, "fields": fields, "media": media, "preview_token": preview_token }))
+    ok(json!({ "invitation": inv, "theme": { "slug": vs(&theme, "slug"), "name": vs(&theme, "name"), "collection": vs(&theme, "collection"), "master": manifest["id"], "background_photo": crate::customer_data::supports_background(&manifest), "capabilities": manifest["capabilities"], "optional_sections": manifest["optional_sections"] }, "labels": labels, "fields": fields, "media": media, "preview_token": preview_token }))
 }
 
 #[derive(Deserialize)]

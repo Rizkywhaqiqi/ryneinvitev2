@@ -45,7 +45,7 @@ Available as `Ryne.data` (read only display data — never account, payment, or 
 | `labels` | category terminology: `hosts, host_role, events, story, opening, closing, to` |
 | `headline`, `quote` | string, `{ text, source }` |
 | `cover` | `{ photo }` |
-| `background` | `{ photo }` — latar isi opsional; Serat menggunakan efek glass ringan, kosong kembali ke polos. URL media milik undangan yang sama. |
+| `background` | `{ photo }` — latar isi opsional; hanya master dengan dukungan background yang mengeksposnya. Kosong kembali ke desain bawaan. URL media milik undangan yang sama. |
 | `hosts[]` | `{ name, full_name, parents, age, photo }` (couple, celebrant, owner) |
 | `events[]` | `{ id, name, date (YYYY-MM-DD), start, end, timezone, venue: { name, address, map_url } }` |
 | `rundown[]` | `{ time, title }` |
@@ -67,6 +67,12 @@ All fields are optional; templates must tolerate missing values. New fields are 
 - `data-repeat="events"` + child `<template>`; inside, paths starting with `.` are relative (`.venue.name`). `data-limit`, `data-repeat-tag`, `data-repeat-class`; clones receive `--i`.
 - `data-if="gift.accounts"` / `data-if="!.photo"`, `data-section="gallery"` (customer toggle).
 - JavaScript: `Ryne.ready(cb)`, `Ryne.on('data'|'theme'|'guest', cb)`, `Ryne.get(path)`, `Ryne.format`, `Ryne.countdown(date, time)`, `Ryne.reducedMotion`, `Ryne.lowPower`, `Ryne.mode` (`demo|preview|live`).
+
+### Optional customer background (all collections)
+- To enable the editor's background picker for a new master, include `"background_photo"` in manifest.capabilities and an `<img data-ryne-background-photo hidden alt="">` slot in index.html.
+- Place the slot behind content/foreground layers using the master's CSS; set `pointer-events: none`, ensure `[hidden] { display: none !important; }`, and use a readable tint/glass effect suited to that master. The runtime sets only a validated customer-media URL, clears it when returning to the default, and does not change motion/camera/game layers.
+- Serat's original approved master is supported by the runtime compatibility adapter without re-uploading a ZIP. Other existing masters require an opt-in version with a correctly positioned slot; do not blindly add the capability to a master which has not been designed for it.
+- Shared photo fields and R2 limits are unchanged; the same cover URL can be reused without an additional upload.
 
 ## 5. Trusted actions (`Ryne.action(name, payload) → Promise`)
 

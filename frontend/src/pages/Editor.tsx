@@ -90,7 +90,9 @@ export default function Editor() {
       ? v + "?pt=" + encodeURIComponent(d.preview_token)
       : Array.isArray(v) ? v.map(signed)
       : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, item]) => [k, signed(item)])) : v;
-    return signed({ ...data, labels: d.labels, invitation: { id, slug: d.invitation.slug, title, category: d.invitation.category_code }, contract: "ryne.data@1" });
+    const visibleData = { ...data };
+    if (!d.theme.background_photo) delete visibleData.background;
+    return signed({ ...visibleData, labels: d.labels, invitation: { id, slug: d.invitation.slug, title, category: d.invitation.category_code }, contract: "ryne.data@1" });
   }, [data, d, title, id]);
   if (loadError) return <div className="p-12 text-center"><p>{loadError}</p><Link to="/dashboard" className="underline">Kembali ke dasbor</Link></div>;
   if (!d || !data) return <p className="p-24 text-center text-stone">Memuat editor…</p>;
@@ -132,11 +134,11 @@ export default function Editor() {
         {Object.entries(LISTS).filter(([k]) => fields.includes(k.split(".")[0]) || k === "hosts").map(([k, cfg]) => (
           <Block key={k} title={cfg.label}><ListEditor items={get(data, k) || []} cfg={cfg} upload={upload} onChange={(v) => change(setPath(data, k, v))} testId={k} /></Block>
         ))}
-        {d.theme.master === "serat" && <Block title="Latar belakang undangan">
-          <p className="text-sm text-stone">Pilih warna polos bawaan Serat atau gunakan foto dengan lapisan kaca lembut. Foto sampul dan galeri tetap terpisah.</p>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-mist/60 p-3" data-testid="serat-background-mode">
-            <span className="text-sm font-medium">Aktif: {get(data,"background.photo") ? "Foto + glass" : "Polos bawaan"}</span>
-            {get(data,"background.photo") && <button type="button" className="btn-ghost py-2 text-sm" onClick={() => change(setPath(latest.current.data,"background.photo",""))}>Kembali ke polos</button>}
+        {d.theme.background_photo && <Block title="Latar belakang undangan">
+          <p className="text-sm text-stone">Pilih latar bawaan atau gunakan foto sendiri. Efek dan posisi foto mengikuti desain template; foto sampul dan galeri tetap terpisah.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-mist/60 p-3" data-testid="background-mode">
+            <span className="text-sm font-medium">Aktif: {get(data,"background.photo") ? "Foto sendiri" : "Latar bawaan"}</span>
+            {get(data,"background.photo") && <button type="button" className="btn-ghost py-2 text-sm" onClick={() => change(setPath(latest.current.data,"background.photo",""))}>Kembali ke bawaan</button>}
           </div>
           <ImageField label="Foto latar (opsional)" value={get(data,"background.photo")} onUpload={upload} onChange={(v) => change(setPath(latest.current.data,"background.photo",v))} testId="background" />
           {get(data,"cover.photo") && <button type="button" className="btn-ghost justify-self-start text-sm" onClick={() => change(setPath(latest.current.data,"background.photo",get(latest.current.data,"cover.photo")))}>Gunakan foto sampul</button>}

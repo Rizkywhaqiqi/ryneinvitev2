@@ -47,6 +47,12 @@ pub fn public_data(value: &Value) -> std::result::Result<Value, &'static str> {
     }))
 }
 
+// Serat's original approved master is supported without re-importing its ZIP.
+pub fn supports_background(manifest: &Value) -> bool {
+    manifest["id"].as_str() == Some("serat") ||
+        manifest["capabilities"].as_array().is_some_and(|items| items.iter().any(|v| v.as_str() == Some("background_photo")))
+}
+
 fn media_refs(data: &Value) -> Vec<(&str, &'static str)> {
     let mut refs = Vec::new();
     if let Some(v) = data["cover"]["photo"].as_str() { refs.push((v, "image")); }
@@ -95,6 +101,12 @@ mod tests {
         let d = public_data(&json!({"headline":"Example","email":"private","hosts":[{"name":"A","phone":"private"}],"gift":{"accounts":[{"number":"123","secret":"x"}]}})).unwrap();
         assert_eq!(d,json!({"headline":"Example","hosts":[{"name":"A"}],"gift":{"accounts":[{"number":"123"}]}}));
         assert!(public_data(&json!({"hosts":"bad"})).is_err());
+    }
+    #[test]
+    fn background_is_opt_in_for_other_masters() {
+        assert!(supports_background(&json!({"id":"serat"})));
+        assert!(supports_background(&json!({"id":"future","capabilities":["background_photo"]})));
+        assert!(!supports_background(&json!({"id":"other","capabilities":["music"]})));
     }
     #[test]
     fn background_photo_is_projected_and_authorized_as_image() {
