@@ -1,0 +1,63 @@
+name: Prepare RyneInvite production
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type PREPARE to deploy with payments disabled and without switching DNS"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ryneinvite-production
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'PREPARE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Avoid a stale deployment
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: npm install -g yarn@1.22.22
+      - run: yarn install --frozen-lockfile --non-interactive && yarn tsc --noEmit && yarn build
+        working-directory: frontend
+      - run: npm ci
+        working-directory: worker
+      - run: cargo install worker-build --locked
+      - name: Validate production build and disabled payment mode
+        working-directory: worker
+        run: |
+          grep -Fx 'DOKU_SANDBOX_ENABLED = "false"' wrangler.production.toml
+          grep -Fx 'workers_dev = false' wrangler.production.toml
+          npx --no-install wrangler deploy --config wrangler.production.toml --dry-run --outdir /tmp/ryne-production-check
+      - name: Apply production migrations and deploy privately
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "3723b0774744ad704a7aa73e5560ccbd"
+          RUNTIME_SIGNING_KEY: ${{ secrets.RYNE_PRODUCTION_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Configure CLOUDFLARE_PRODUCTION_API_TOKEN in the production environment."; exit 1; }
+          [[ "$RUNTIME_SIGNING_KEY" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "Configure RYNE_PRODUCTION_SIGNING_KEY as 64 random hex characters."; exit 1; }
+          umask 077
+          secrets_file=$(mktemp)
+          trap 'rm -f "$secrets_file"' EXIT
+          python3 -c 'import os,json; print(json.dumps({"RUNTIME_SIGNING_KEY":os.environ["RUNTIME_SIGNING_KEY"]}))' > "$secrets_file"
+          unset RUNTIME_SIGNING_KEY
+          npx --no-install wrangler d1 migrations apply DB --config wrangler.production.toml --remote
+          npx --no-install wrangler deploy --config wrangler.production.toml --secrets-file "$secrets_file"
+          echo "Production Worker prepared; DNS and payment activation are separate steps."
