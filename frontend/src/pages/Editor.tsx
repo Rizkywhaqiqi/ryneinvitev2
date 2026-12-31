@@ -1,7 +1,7 @@
 import { MusicPicker, type MusicValue } from "../components/MusicLibrary";
 import { FilePick } from "../components/FilePick";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import InvitationFrame from "../components/InvitationFrame";
 import { api, apiUrl, PACKAGE_RANK } from "../lib/api";
@@ -23,6 +23,7 @@ const setPath = (o: any, p: string, v: any) => { const c = structuredClone(o || 
 
 export default function Editor() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { catalog } = useApp();
   const [d, setD] = useState<any>(null);
   const [data, setData] = useState<any>(null);
@@ -111,7 +112,7 @@ export default function Editor() {
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(380px,520px)_1fr]">
       <div className="h-screen overflow-y-auto border-r border-ink/10 bg-porcelain/80 p-6">
-        <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm text-stone hover:text-ink"><ArrowLeft size={16} />Dasbor</Link>
+        <Link to="/dashboard" onClick={async e => { if (status === "Tersimpan") return; e.preventDefault(); if (!mediaBusy && await save()) navigate("/dashboard"); }} className="inline-flex items-center gap-2 text-sm text-stone hover:text-ink"><ArrowLeft size={16} />Dasbor</Link>
         <fieldset disabled={mediaBusy} className="min-w-0">
         <input className="mt-4 w-full bg-transparent font-display text-4xl outline-none" value={title} onChange={(e) => { latest.current.title = e.target.value; setTitle(e.target.value); setStatus("Belum disimpan"); }} onBlur={() => save()} data-testid="editor-title" />
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">

@@ -27,10 +27,11 @@ export default function Auth({ mode }: { mode: "login" | "register" }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [google, setGoogle] = useState(false);
+  const [password, setPassword] = useState<boolean | null>(null);
   const next = safeNext(sp.get("next"));
   const googleError = googleErrors[sp.get("google_error") || ""];
   useEffect(() => {
-    api<{ google: boolean }>("/api/auth/providers").then(r => setGoogle(r.google)).catch(() => setGoogle(false));
+    api<{ google: boolean; password?: boolean }>("/api/auth/providers").then(r => { setGoogle(r.google); setPassword(r.password !== false); }).catch(() => { setGoogle(false); setPassword(false); setErr("Metode masuk tidak dapat dimuat. Muat ulang halaman."); });
   }, []);
   const googleLogin = () => {
     const q = new URLSearchParams({ next });
@@ -50,18 +51,22 @@ export default function Auth({ mode }: { mode: "login" | "register" }) {
     <div className="mx-auto max-w-md px-6 pt-16">
       <h1 className="display text-5xl sm:text-7xl">{mode === "login" ? "Masuk" : "Daftar"}</h1>
       <form onSubmit={submit} className="glass mt-8 grid gap-4 p-5 sm:p-8" data-testid={`${mode}-form`}>
-        {mode === "register" && <label><span className="label">Nama</span><input className="field" required value={f.name} maxLength={80} autoComplete="name" onChange={on("name")} data-testid="auth-name" /></label>}
+        {password === null && <p role="status" className="text-sm text-stone">Memuat metode masuk…</p>}
+        {password && <>{mode === "register" && <label><span className="label">Nama</span><input className="field" required value={f.name} maxLength={80} autoComplete="name" onChange={on("name")} data-testid="auth-name" /></label>}
         <label><span className="label">Email</span><input className="field" type="email" required value={f.email} onChange={on("email")} data-testid="auth-email" autoComplete="email" /></label>
         <label><span className="label">Kata sandi</span><input className="field" type="password" required minLength={mode === "register" ? 8 : undefined} maxLength={128} value={f.password} onChange={on("password")} data-testid="auth-password" autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
         {mode === "register" && <label><span className="label">Kode referral (opsional)</span><input className="field" value={f.referral} onChange={on("referral")} data-testid="auth-referral" /></label>}
+        </>}
         {googleError && <p role="alert" className="text-sm text-ember">{googleError}</p>}
         {err && <p className="text-sm text-ember" data-testid="auth-error">{err}</p>}
-        <button className="btn-primary" disabled={busy} data-testid="auth-submit">{busy ? "Memproses…" : mode === "login" ? "Masuk" : "Buat Akun"}</button>
-        {google && <><div className="flex items-center gap-3 text-xs text-stone"><span className="h-px flex-1 bg-ink/10" />atau<span className="h-px flex-1 bg-ink/10" /></div>
+        {password && <button className="btn-primary" disabled={busy} data-testid="auth-submit">{busy ? "Memproses…" : mode === "login" ? "Masuk" : "Buat Akun"}</button>}
+        {google && <>{password && <div className="flex items-center gap-3 text-xs text-stone"><span className="h-px flex-1 bg-ink/10" />atau<span className="h-px flex-1 bg-ink/10" /></div>}
           <button type="button" className="btn-ghost flex items-center justify-center gap-3" onClick={googleLogin} disabled={busy} data-testid="auth-google">
             <span aria-hidden="true" className="font-bold text-lg">G</span> Lanjutkan dengan Google
           </button></>}
-        <p className="text-center text-sm text-stone">{mode === "login" ? <>Belum punya akun? <Link className="text-ink underline" to={`/daftar?next=${encodeURIComponent(next)}`}>Daftar</Link></> : <>Sudah punya akun? <Link className="text-ink underline" to={`/masuk?next=${encodeURIComponent(next)}`}>Masuk</Link></>}</p>
+        {password === false && !google && <p className="text-sm text-stone">Pendaftaran belum dibuka. Silakan kembali ke katalog.</p>}
+        {password === false && google && <p className="text-sm text-stone">Masuk atau buat akun dengan Google untuk menggunakan email yang terverifikasi.</p>}
+        {password && <p className="text-center text-sm text-stone">{mode === "login" ? <>Belum punya akun? <Link className="text-ink underline" to={`/daftar?next=${encodeURIComponent(next)}`}>Daftar</Link></> : <>Sudah punya akun? <Link className="text-ink underline" to={`/masuk?next=${encodeURIComponent(next)}`}>Masuk</Link></>}</p>}
       </form>
     </div>
   );

@@ -142,6 +142,7 @@ pub(crate) fn valid_email(e: &str) -> bool {
 }
 
 pub async fn register(mut req: Request, ctx: Ctx) -> Result<Response> {
+    if var(&ctx.env,"AUTH_GOOGLE_ONLY") == "true" { return err(403,"Gunakan akun Google untuk masuk."); }
     let ip = client_ip(&req);
     if rate_limited(&ctx.env, &format!("auth:{}", ip)).await { return err(429, "Terlalu banyak percobaan. Coba lagi nanti."); }
     let body = crate::guard!(bounded_json::<RegisterIn>(&mut req).await);
@@ -174,6 +175,7 @@ pub async fn register(mut req: Request, ctx: Ctx) -> Result<Response> {
 struct LoginIn { email: String, password: String }
 
 pub async fn login(mut req: Request, ctx: Ctx) -> Result<Response> {
+    if var(&ctx.env,"AUTH_GOOGLE_ONLY") == "true" { return err(403,"Gunakan akun Google untuk masuk."); }
     let ip = client_ip(&req);
     if rate_limited(&ctx.env, &format!("auth:{}", ip)).await { return err(429, "Terlalu banyak percobaan. Coba lagi nanti."); }
     let body = crate::guard!(bounded_json::<LoginIn>(&mut req).await);
