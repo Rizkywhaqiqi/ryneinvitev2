@@ -168,6 +168,25 @@ check("unpublish removes snapshot", cust.req("POST", f"/api/invitations/{inv2['i
 check("unpublish revokes public media",httpx.get(API+media_url).status_code==404)
 check("unpublish revokes public wishes",httpx.get(API+f"/api/public/inv/{slug}/wishes").json()["items"]==[])
 
+# Exercise the actual D1 metadata returned when support_extend writes a second row.
+state = os.environ.get("RYNE_LOCAL_FIXTURE_STATE")
+if state:
+    import re, subprocess
+    iid = inv2["id"]
+    assert re.fullmatch(r"[0-9a-f]{24}",iid)
+    subprocess.run(["npx","--no-install","wrangler","d1","execute","DB","--local",
+                    "--persist-to",state,"--command",f"UPDATE invitations SET active_until=1 WHERE id='{iid}'"],
+                   cwd=pathlib.Path(__file__).resolve().parents[1]/"worker",check=True)
+    req=cust.req("POST","/api/me/support",json={"message":"Uji masa aktif","invitation_id":iid}).json()
+    resolution="/api/admin/support/"+req["id"]
+    body={"reply":"Disetujui","extension_days":7}
+    check("renewal succeeds including D1 trigger writes",admin.req("PUT",resolution,json=body).status_code==200)
+    check("renewal can only be applied once",admin.req("PUT",resolution,json=body).status_code==409)
+    renewed=cust.req("GET",base).json()["invitation"]
+    check("extension requires owner republication",renewed["status"]=="unpublished" and renewed["active_until"]>1 and "tidak tersedia" in httpx.get(API+f"/api/render/inv/{slug}").text)
+    check("owner can publish after renewal",cust.req("POST",base+"/publish").status_code==200)
+    cust.req("POST",base+"/unpublish")
+
 # Serat uses the existing customer upload authorization, snapshot and revocation.
 check("grant Essential for Serat background", admin.req("POST", "/api/admin/entitlements/grant", json={"email":email,"package_code":"essential","note":"Uji latar foto"}).status_code==200)
 e = next(e for e in cust.req("GET","/api/me/entitlements").json()["items"] if e["package_code"]=="essential" and e["status"]=="active" and not e.get("invitation_id"))
