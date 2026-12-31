@@ -28,9 +28,19 @@ fn replay_response(mut row: Value, package: &str, referral: Option<&str>) -> Res
     ok(row)
 }
 
+fn checkout_enabled(env: &Env, admin: bool) -> bool {
+    let mode = var(env,"ORDERS_ENABLED");
+    match mode.as_str() {
+        "true" => true,
+        "admin" => admin,
+        "" => var(env,"DOKU_ENV") != "production" && var(env,"PUBLIC_ORIGIN") != "https://ryneinvite.my.id",
+        _ => false,
+    }
+}
+
 pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
-    if var(&ctx.env,"ORDERS_ENABLED") == "false" { return err(503,"Pembelian belum dibuka."); }
+    if !checkout_enabled(&ctx.env,u.is_admin()) { return err(503,"Pembelian belum dibuka."); }
     if rate_limited(&ctx.env,&format!("order:{}",u.id)).await { return err(429,"Terlalu banyak pesanan"); }
     let body = guard!(bounded_json::<OrderIn>(&mut req).await);
     if body.coupon_code.as_deref().map(|c| !c.trim().is_empty()).unwrap_or(false) { return err(400, "Kupon belum tersedia pada tahap ini"); }
@@ -92,7 +102,7 @@ pub async fn list(req: Request, ctx: Ctx) -> Result<Response> {
 pub async fn pay(req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
     let id = ctx.param("id").cloned().unwrap_or_default();
-    if var(&ctx.env,"ORDERS_ENABLED") == "false" { return err(503,"Pembelian belum dibuka."); }
+    if !checkout_enabled(&ctx.env,u.is_admin()) { return err(503,"Pembelian belum dibuka."); }
     crate::doku::pay(&ctx.env, &u, &id).await
 }
 
