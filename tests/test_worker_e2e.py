@@ -128,7 +128,7 @@ check("unpublish revokes public wishes",httpx.get(API+f"/api/public/inv/{slug}/w
 # Serat uses the existing customer upload authorization, snapshot and revocation.
 check("grant Essential for Serat background", admin.req("POST", "/api/admin/entitlements/grant", json={"email":email,"package_code":"essential","note":"Uji latar foto"}).status_code==200)
 e = next(e for e in cust.req("GET","/api/me/entitlements").json()["items"] if e["package_code"]=="essential" and e["status"]=="active" and not e.get("invitation_id"))
-serat = cust.req("POST","/api/invitations",json={"entitlement_id":e["id"],"theme_slug":"serat","title":"Latar foto"}).json()
+serat = cust.req("POST","/api/invitations",json={"entitlement_id":e["id"],"theme_slug":ess_theme,"title":"Latar foto"}).json()
 sid=serat["id"]
 sd=cust.req("GET",f"/api/invitations/{sid}").json()
 check("Serat background enabled on Essential",sd["theme"]["background_photo"] is True)
