@@ -20,14 +20,13 @@ def slot(id, file, scene, purpose, role, w, h, transparent, z=1, depth=0, fit="c
 
 MASTERS = {
     "serat": {
-        "manifest": {"id": "serat", "name": "Serat", "version": "1.0.0", "description": "Undangan editorial berbasis fotografi dengan tipografi besar, reveal huruf bertahap, dan parallax halus.",
+        "manifest": {"id": "serat", "name": "Serat", "version": "1.0.1", "description": "Undangan editorial berbasis fotografi dengan tipografi besar, reveal huruf bertahap, dan transisi lembut.",
                      "required_package": "essential", "category": "wedding", "style_tags": ["Editorial", "Motion"],
                      "default_colors": {"paper": "#f3ede4", "ink": "#1d1a17", "accent": "#9c6b3f"}, "default_fonts": {"display": "Bodoni Moda", "body": "Jost"}},
-        "slots": [slot("cover-art", "assets/cover.webp", "cover", "Foto sampul", "Latar sampul layar penuh, diganti otomatis oleh foto sampul pelanggan bila tersedia", 1200, 1600, False, 0, 0, "cover"),
-                  slot("interlude-art", "assets/interlude.webp", "interlude", "Foto jeda", "Gambar layar penuh dengan parallax vertikal", 1600, 1200, False, 0, 0.18, "cover")],
+        "slots": [slot("cover-art", "assets/cover.webp", "cover", "Foto sampul", "Latar sampul layar penuh, diganti otomatis oleh foto sampul pelanggan bila tersedia", 1200, 1600, False, 0, 0, "cover")],
         "hotspots": [],
-        "files": {"assets/cover.webp": "a_wed_1", "assets/interlude.webp": "a_wed_3"},
-        "theme_map": {"cover-art": "a_{c}_1", "interlude-art": "a_{c}_3"},
+        "files": {"assets/cover.webp": "a_wed_1"},
+        "theme_map": {"cover-art": "a_{c}_1"},
         "colors": {"wedding": {"paper": "#f3ede4", "ink": "#1d1a17", "accent": "#9c6b3f"}, "engagement": {"paper": "#f6eeee", "ink": "#2b1f24", "accent": "#b06a7a"}, "birthday": {"paper": "#f1ede6", "ink": "#16161d", "accent": "#c08a2d"}},
         "fonts": {"wedding": {"display": "Bodoni Moda", "body": "Jost"}, "engagement": {"display": "Italiana", "body": "Jost"}, "birthday": {"display": "DM Serif Display", "body": "Jost"}},
         "names": {"wedding": "Serat Kenangan", "engagement": "Serat Janji", "birthday": "Serat Usia"},

@@ -8,6 +8,7 @@
   function parallax() {
     if (R.reducedMotion || R.lowPower) return;
     var items = Array.prototype.slice.call(document.querySelectorAll("[data-depth]"));
+    if (!items.length) return;
     var ticking = false;
     function frame() {
       var vh = window.innerHeight;

@@ -11,6 +11,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SDK = (ROOT / "worker/src/sdk.js").read_text()
 SERAT = (ROOT / "templates/serat/index.html").read_text()
 CSS = (ROOT / "templates/serat/style.css").read_text()
+assert 'data-ryne-slot="interlude-art"' not in SERAT
+LEGACY_INTERLUDE = '<figure class="interlude" data-ryne-slot="interlude-art"><img alt="" loading="lazy"></figure>'
 SERAT = re.sub(r'<script[^>]*src="[^"]+"[^>]*></script>', '', SERAT)
 SERAT = SERAT.replace('<link rel="stylesheet" href="style.css">', '<style>' + CSS + '</style>')
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1k0AAAAASUVORK5CYII=")
@@ -30,14 +32,21 @@ with sync_playwright() as pw:
                 route.abort()
                 return
             case = url.rsplit("/", 1)[-1]
-            master = "serat" if case in ("plain", "photo") else "other"
+            master = "serat" if case in ("plain", "photo", "legacy") else "other"
             data = {"background": {"photo": "" if case == "plain" else PHOTO}}
             payload = {"master": master, "background_photo": case == "custom", "data": data}
-            html = (SERAT if master == "serat" else CUSTOM).replace("<head>", "<head><script>window.__RYNE__=" + json.dumps(payload) + ";</script><script>" + SDK + "</script>", 1)
+            base = SERAT if master == "serat" else CUSTOM
+            if case in ("legacy", "unopted"):
+                base = base.replace("</main>", LEGACY_INTERLUDE + "</main>", 1)
+            html = base.replace("<head>", "<head><script>window.__RYNE__=" + json.dumps(payload) + ";</script><script>" + SDK + "</script>", 1)
             route.fulfill(content_type="text/html", body=html)
         page.route("**/*", route_handler)
         page.goto("https://fixture.test/plain")
         assert page.locator("#ryne-serat-background").count() == 0
+        page.goto("https://fixture.test/legacy")
+        assert page.locator('[data-ryne-slot="interlude-art"]').count() == 0
+        assert page.locator("section.gallery").count() == 1
+        assert page.locator("section.cover").count() == 1
         page.goto("https://fixture.test/photo")
         layer = page.locator("#ryne-serat-background")
         assert layer.count() == 1
@@ -52,6 +61,7 @@ with sync_playwright() as pw:
         assert page.locator("#ryne-serat-background").count() == 0
         page.get_by_role("button", name="RSVP").click()
         page.goto("https://fixture.test/unopted")
+        assert page.locator('[data-ryne-slot="interlude-art"]').count() == 1
         assert page.locator("img[data-ryne-background-photo]").is_hidden()
         assert page.locator("img[data-ryne-background-photo]").get_attribute("src") is None
         print(f"PASS {width}px plain/photo/custom/unopted and pointer behavior")

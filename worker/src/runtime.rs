@@ -110,7 +110,7 @@ pub fn build_html(env: &Env, index: &str, base: &str, payload: &Value, cache: &s
     let nonce = rand_hex(12);
     let data = payload.to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
     let inject = format!(
-        "<base href=\"{}\"><script nonce=\"{}\">window.__RYNE__={};</script><script src=\"{}/api/rt/sdk.js?v=3\"></script>",
+        "<base href=\"{}\"><script nonce=\"{}\">window.__RYNE__={};</script><script src=\"{}/api/rt/sdk.js?v=4\"></script>",
         base, nonce, data, rt_origin(env)
     );
     let lower = index.to_ascii_lowercase();

@@ -256,6 +256,8 @@
   document.addEventListener("DOMContentLoaded", function () {
     if (Ryne.reducedMotion) document.documentElement.classList.add("ryne-reduced");
     if (Ryne.lowPower) document.documentElement.classList.add("ryne-lowpower");
+    // Remove the decorative stock-photo interlude from existing Serat master ZIPs only.
+    if (boot.master === "serat") document.querySelectorAll('figure.interlude[data-ryne-slot="interlude-art"]').forEach(function (el) { el.remove(); });
     applyTheme(Ryne.theme, Ryne.assets);
     Ryne.bind();
     applyCustomerBackground(Ryne.data);

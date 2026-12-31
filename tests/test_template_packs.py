@@ -20,6 +20,10 @@ class TemplatePackTests(unittest.TestCase):
                 self.assertEqual(manifest["runtime"],"ryne-runtime@1")
                 collections.add(manifest["required_package"])
                 for slot in assets["slots"]: self.assertIn(slot["file"],names)
+                if manifest["id"] == "serat":
+                    self.assertNotIn("assets/interlude.webp", names)
+                    self.assertNotIn("interlude-art", {slot["id"] for slot in assets["slots"]})
+                    self.assertNotIn(b'data-ryne-slot="interlude-art"', z.read("index.html"))
                 self.assertIsNone(z.testzip())
         self.assertEqual(collections,{"essential","alive","story"})
 
@@ -33,6 +37,8 @@ class TemplatePackTests(unittest.TestCase):
                 self.assertEqual(manifest["standard"],"ryne.theme@1")
                 found.add((manifest["collection"],manifest["category"]))
                 for file in manifest["slots"].values(): self.assertIn(file,z.namelist())
+                if path.name.startswith("serat__"):
+                    self.assertNotIn("interlude-art", manifest["slots"])
                 self.assertIn("thumbnail.webp",z.namelist())
                 self.assertIsNone(z.testzip())
         self.assertEqual(len(found),9)
