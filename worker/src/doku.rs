@@ -131,6 +131,12 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
         "payment":checkout_options(minutes,c.live)}).to_string();
     let (payment_id, request_id, body, resuming);
     if let Some(p) = q_one(&d,"SELECT id,request_id,amount,status,payment_url,created_at,updated_at,checkout_request_json FROM payments WHERE order_id = ? AND provider = 'doku'",&[s(id)]).await? {
+        if c.live {
+            let prior: Value = serde_json::from_str(&vs(&p,"checkout_request_json")).unwrap_or(Value::Null);
+            if prior["payment"]["payment_method_types"] != json!(["QRIS"]) {
+                return err(409,"Metode pembayaran lama perlu ditinjau.");
+            }
+        }
         let url = vs(&p,"payment_url");
         if vs(&p,"status") == "pending" && safe_payment_url(&c.host, &url) { return ok(json!({"payment_url":url})); }
         if vs(&p,"status") != "created" || !url.is_empty() || vi(&p,"amount") != total {
