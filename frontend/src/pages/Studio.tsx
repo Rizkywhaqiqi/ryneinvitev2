@@ -1,3 +1,4 @@
+import { MusicPicker, NO_MUSIC, type MusicValue } from "../components/MusicLibrary";
 import { FilePick } from "../components/FilePick";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -14,7 +15,10 @@ export default function Studio() {
   const [sel, setSel] = useState("");
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const [msg, setMsg] = useState("");
-  const load = () => api(`/api/admin/themes/${id}`).then((r) => { setT(r.theme); setOv({ slots: {}, colors: {}, fonts: {}, typography: {}, hotspots: {}, ...r.theme.overrides_json }); setSel(r.theme.assets_json.slots?.[0]?.id || ""); });
+  const [music, setMusic] = useState<MusicValue>(NO_MUSIC);
+  const [musicChanged, setMusicChanged] = useState(false);
+  const [frameKey,setFrameKey] = useState(0);
+  const load = () => api(`/api/admin/themes/${id}`).then((r) => { setT(r.theme); setMusic(r.theme.demo_json?.music || NO_MUSIC); setMusicChanged(false); setOv({ slots: {}, colors: {}, fonts: {}, typography: {}, hotspots: {}, ...r.theme.overrides_json }); setSel(r.theme.assets_json.slots?.[0]?.id || ""); });
   useEffect(() => { load(); }, [id]);
   if (!t) return <p className="p-24 text-center text-stone">Memuat Studio…</p>;
   const slots: Slot[] = t.assets_json.slots || [];
@@ -22,7 +26,7 @@ export default function Studio() {
   const s = slots.find((x) => x.id === sel);
   const cur = ov.slots[sel] || {};
   const setSlot = (k: string, v: any) => setOv({ ...ov, slots: { ...ov.slots, [sel]: { ...cur, [k]: v } } });
-  const save = async (publish?: boolean) => { setMsg(""); try { await api(`/api/admin/themes/${id}`, { method: "PUT", body: { overrides: ov, name: t.name, category_code: t.category_code, collection: t.collection, description: t.description } }); if (publish) await api(`/api/admin/themes/${id}/publish`, { method: "POST" }); setMsg(publish ? "Tersimpan & dipublikasikan" : "Tersimpan"); } catch (e: any) { setMsg(e.message); } };
+  const save = async (publish?: boolean) => { setMsg(""); try { await api(`/api/admin/themes/${id}`, { method: "PUT", body: { overrides: ov, name: t.name, category_code: t.category_code, collection: t.collection, description: t.description, ...(musicChanged ? { music_src: music.src } : {}) } }); if (publish) await api(`/api/admin/themes/${id}/publish`, { method: "POST" }); setMusicChanged(false); setFrameKey(k=>k+1); setMsg(publish ? "Tersimpan & dipublikasikan" : "Tersimpan"); } catch (e: any) { setMsg(e.message); } };
   const replace = async (f?: File) => { if (!f) return; try { const r = await api(`/api/admin/themes/${id}/asset`, { raw: f, contentType: f.type }); setSlot("src", r.url); } catch (e: any) { setMsg(e.message); } };
   return (
     <div className="grid min-h-screen lg:grid-cols-[400px_1fr]">
@@ -34,6 +38,7 @@ export default function Studio() {
           <label><span className="label">Kategori</span><select className="field" value={t.category_code} onChange={(e) => setT({ ...t, category_code: e.target.value })} data-testid="studio-category"><option value="wedding">Pernikahan</option><option value="engagement">Lamaran</option><option value="birthday">Ulang tahun</option></select></label>
           <label><span className="label">Koleksi</span><select className="field" value={t.collection} onChange={(e) => setT({ ...t, collection: e.target.value })} data-testid="studio-collection"><option value="essential">Essential</option><option value="alive">Alive</option><option value="story">Story</option></select></label>
         </div>
+        <p className="eyebrow mt-8">Musik bawaan</p><div className="mt-2"><MusicPicker value={music} onChange={v=>{setMusic(v);setMusicChanged(true);}} /><Link to="/admin/musik" className="mt-2 block text-xs underline">Tambah musik di Music Library</Link></div>
         <p className="eyebrow mt-8">Lapisan & aset</p>
         <div className="mt-2 grid gap-1.5">{slots.map((x) => <button key={x.id} onClick={() => setSel(x.id)} data-testid={`studio-slot-${x.id}`} className={`rounded-2xl px-4 py-2.5 text-left text-sm ${sel === x.id ? "bg-ink text-porcelain" : "bg-white/60"}`}>{x.purpose}<span className="block text-xs opacity-60">{x.scene} · {x.width}×{x.height}{x.transparent ? " · transparan" : ""}</span></button>)}</div>
         {s && (
@@ -59,8 +64,9 @@ export default function Studio() {
       </aside>
       <div className="flex h-screen flex-col items-center justify-center gap-4 p-6">
         <div className="flex gap-2"><button className={`chip ${device === "mobile" ? "chip-on" : "bg-white/60"}`} onClick={() => setDevice("mobile")} data-testid="studio-mobile">Ponsel</button><button className={`chip ${device === "desktop" ? "chip-on" : "bg-white/60"}`} onClick={() => setDevice("desktop")} data-testid="studio-desktop">Desktop</button></div>
-        <div className={device === "mobile" ? "phone w-[390px]" : "w-full max-w-5xl overflow-hidden rounded-3xl bg-ink p-2"}><InvitationFrame src={t.preview_url} title="Pratinjau Studio" theme={ov} highlight={sel} className={`w-full bg-white ${device === "mobile" ? "h-[740px]" : "h-[620px] rounded-2xl"}`} testId="studio-preview" /></div>
+        <div className={device === "mobile" ? "phone w-[390px]" : "w-full max-w-5xl overflow-hidden rounded-3xl bg-ink p-2"}><InvitationFrame key={frameKey} src={t.preview_url} title="Pratinjau Studio" theme={ov} highlight={sel} className={`w-full bg-white ${device === "mobile" ? "h-[740px]" : "h-[620px] rounded-2xl"}`} testId="studio-preview" /></div>
       </div>
     </div>
   );
 }
+

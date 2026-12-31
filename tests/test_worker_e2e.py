@@ -37,6 +37,18 @@ check("wrong password rejected", S().auth("/api/auth/login", {"email": email, "p
 
 cat = httpx.get(API + "/api/public/catalog").json()["items"]
 check("catalog has 9 published variations", len(cat) == 9, len(cat))
+# Music Library uses original shared files, not private invitation media.
+library = httpx.get(API + "/api/public/music").json()["items"]
+check("four seeded shared tracks", len(library) == 4 and all(x["src"].startswith("/api/pub/themes/preview-music/") for x in library))
+music_path = "/api/admin/music?title=Silent+QA&genre=Test&licensed=1"
+# Tiny silent MP3 fixture, generated from silence for local acceptance testing.
+silent_mp3=base64.b64decode("SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYxLjcuMTAzAAAAAAAAAAAAAAD/83DAAAAAAAAAAAAASW5mbwAAAA8AAAAMAAADKQBKSkpKSkpKSlpaWlpaWlpaa2tra2tra2t7e3t7e3t7e3uMjIyMjIyMjJycnJycnJycra2tra2tra2tvb29vb29vb3Ozs7Ozs7Ozt/f39/f39/f3+/v7+/v7+/v//////////8AAAAATGF2YzYxLjE5AAAAAAAAAAAAAAAAJAM3AAAAAAAAAyk5cS8nAAAAAAAAAAAAAAAAAP/zIMQAAAADSAAAAABMQU1FMy4xMDBVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVX/8yLEJwAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVf/zIMRPAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVX/8yDEdgAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVV//MgxJ0AAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVf/zIsTEAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVV//MgxNgAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zIMTYAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/8yDE2AAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//MixNcAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/8yDE2AAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//MgxNgAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVQ==")
+check("customer cannot add shared tracks",cust.req("POST",music_path,content=silent_mp3,headers={"content-type":"audio/mpeg"}).status_code==403)
+check("invalid MP3 rejected",admin.req("POST",music_path,content=b"not audio",headers={"content-type":"audio/mpeg"}).status_code==415)
+music_response=admin.req("POST",music_path,content=silent_mp3,headers={"content-type":"audio/mpeg"})
+check("admin adds shared track",music_response.status_code==200,music_response.status_code)
+track=music_response.json()
+check("shared MP3 served without authentication",httpx.get(API+track["src"]).content==silent_mp3)
 story_theme = next(c["slug"] for c in cat if c["collection"] == "story")
 ess_theme = next(c["slug"] for c in cat if c["collection"] == "essential")
 
@@ -51,15 +63,23 @@ r = cust.req("POST", "/api/invitations", json={"entitlement_id": o["entitlement_
 check("restricted template blocked for Essential entitlement", r.status_code == 403)
 inv = cust.req("POST", "/api/invitations", json={"entitlement_id": o["entitlement_id"], "theme_slug": ess_theme, "title": "Uji Draf"}).json()
 check("draft created from pending entitlement", "id" in inv, inv)
+check("Essential can choose shared track",cust.req("PUT",f"/api/invitations/{inv['id']}",json={"data":{"music":{"src":track["src"],"title":track["title"]}}}).status_code==200)
+check("forged shared URL rejected",cust.req("PUT",f"/api/invitations/{inv['id']}",json={"data":{"music":{"src":"/api/pub/themes/preview-music/missing.mp3","title":"Fake"}}}).status_code==403)
+
 check("entitlement single use", cust.req("POST", "/api/invitations", json={"entitlement_id": o["entitlement_id"], "theme_slug": ess_theme}).status_code == 409)
 check("unpaid invitation cannot publish", cust.req("POST", f"/api/invitations/{inv['id']}/publish").status_code == 402)
 check("theme switch to higher collection blocked", cust.req("PUT", f"/api/invitations/{inv['id']}/theme", json={"theme_slug": story_theme}).status_code == 403)
 
 check("admin grants complimentary Story", admin.req("POST", "/api/admin/entitlements/grant", json={"email": email, "package_code": "story", "note": "Uji penerimaan"}).status_code == 200)
+theme_id=next(c["id"] for c in cat if c["slug"]==story_theme)
+check("unknown default music rejected",admin.req("PUT",f"/api/admin/themes/{theme_id}",json={"music_src":"/api/pub/themes/preview-music/missing.mp3"}).status_code==400)
+check("admin sets default music",admin.req("PUT",f"/api/admin/themes/{theme_id}",json={"music_src":track["src"]}).status_code==200)
 ent = next(e for e in cust.req("GET", "/api/me/entitlements").json()["items"] if e["package_code"] == "story")
 inv2 = cust.req("POST", "/api/invitations", json={"entitlement_id": ent["id"], "theme_slug": story_theme, "title": "Uji Terbit"}).json()
 d = cust.req("GET", f"/api/invitations/{inv2['id']}").json()
 data = d["invitation"]["data_json"]; data["headline"] = "Bima & Laras"
+check("new invitation inherits template music",data.get("music",{}).get("src")==track["src"])
+
 check("save invitation data", cust.req("PUT", f"/api/invitations/{inv2['id']}", json={"title": "Uji Terbit", "data": data}).status_code == 200)
 other = S(); other.auth("/api/auth/register", {"email": f"o_{rnd()}@test.local", "password": "Rahasia123", "name": "Lain"})
 check("ownership enforced", other.req("GET", f"/api/invitations/{inv2['id']}").status_code == 404)
@@ -134,4 +154,5 @@ ok = sum(1 for r in results if r[1]); print(f"\n{ok}/{len(results)} passed")
 report=pathlib.Path(os.environ.get("RYNE_TEST_REPORT","test_reports/worker_e2e.json")); report.parent.mkdir(parents=True,exist_ok=True)
 report.write_text(json.dumps([{"test": n, "passed": p, "info": str(i)} for n, p, i in results],indent=2))
 raise SystemExit(0 if ok == len(results) else 1)
+
 

@@ -86,3 +86,15 @@ The database initially has no catalog entries until the reviewed master/theme pa
 - Verify mobile/desktop and reduced motion.
 - Verify DOKU disabled until sandbox credentials and notification URL are installed; real payment remains disabled.
 - Measure CPU and request/error counts for login, template import, media and public invitations before relying on Workers Free.
+
+
+## Shared music library
+
+Migration 0007 registers the four original staging preview tracks already stored under
+`themes/preview-music/` in the public R2 bucket. Before a first production deployment,
+copy these four immutable MP3 objects from staging R2 to the corresponding production
+public bucket using the same object keys. The music catalog is shared by all packages.
+Only Superadmin may add a commercially authorized MP3 (maximum 8 MiB); existing personal
+music upload entitlement and quotas are unchanged. Changing the Studio's default music
+affects preview and new invitations only. Saved/published invitations retain the original
+track URL; a customer must save and republish to apply their own change.

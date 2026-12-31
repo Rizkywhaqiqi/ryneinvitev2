@@ -69,6 +69,7 @@ pub async fn validate_media(d: &D1Database, inv: &Value, data: &Value) -> Result
     let rows = q_all(d,"SELECT r2_key,kind FROM invitation_media WHERE invitation_id = ? AND user_id = ?",&[s(&id),s(&vs(inv,"owner_id"))]).await?;
     for (url,kind) in media_refs(data) {
         if url.is_empty() { continue; }
+        if kind == "audio" && crate::music::lookup(d,url).await?.is_some() { continue; }
         let Some(key) = url.strip_prefix("/api/pub/media/") else { return Ok(false) };
         if !key.starts_with(&format!("{}/",id)) || !rows.iter().any(|r| vs(r,"r2_key") == format!("media/{}",key) && vs(r,"kind") == kind) { return Ok(false); }
         if kind == "audio" && vi(inv,"music_upload") == 0 { return Ok(false); }
@@ -103,3 +104,4 @@ mod tests {
         assert_eq!(d["cover"]["photo"],"/api/pub/media/a/b.png?pt=token");
     }
 }
+

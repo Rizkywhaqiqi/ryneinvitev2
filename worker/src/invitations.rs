@@ -15,7 +15,7 @@ pub async fn owned(d: &D1Database, u: &User, id: &str) -> Result<Option<Value>> 
 }
 
 async fn theme_allowed(d: &D1Database, slug: &str, rank: i64) -> Result<std::result::Result<Value, &'static str>> {
-    let Some(t) = q_one(d, "SELECT t.id, t.slug, t.category_code, t.collection, t.status, v.status AS vstatus FROM themes t JOIN template_versions v ON v.id = t.template_version_id WHERE t.slug = ?", &[s(slug)]).await? else { return Ok(Err("Template tidak ditemukan")) };
+    let Some(t) = q_one(d, "SELECT t.id, t.slug, t.category_code, t.collection, t.status, t.demo_json, v.status AS vstatus FROM themes t JOIN template_versions v ON v.id = t.template_version_id WHERE t.slug = ?", &[s(slug)]).await? else { return Ok(Err("Template tidak ditemukan")) };
     if vs(&t, "status") != "published" || vs(&t, "vstatus") != "approved" { return Ok(Err("Template belum tersedia")); }
     if package_rank(d, &vs(&t, "collection")).await? > rank { return Ok(Err("Template ini memerlukan paket yang lebih tinggi")); }
     Ok(Ok(t))
@@ -45,6 +45,7 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
     let theme = match theme_allowed(&d, &body.theme_slug, vi(&ent, "rank")).await? { Ok(t) => t, Err(m) => return err(403, m) };
     let (_, sample) = crate::runtime::category_sample(&d, &vs(&theme, "category_code")).await?;
     let mut data = sample.clone();
+    if let Some(track) = crate::music::default_track(&d,&vs(&theme,"demo_json")).await? { data["music"] = track; }
     for k in ["gift"] { if let Some(o) = data.get_mut(k) { if let Some(acc) = o.get_mut("accounts") { *acc = json!([]); } } }
     let id = new_id();
     let title = body.title.map(|t| t.trim().chars().take(100).collect::<String>()).filter(|t| !t.is_empty()).unwrap_or_else(|| sample["invitation"]["title"].as_str().unwrap_or("Undangan Baru").to_string());
@@ -382,4 +383,5 @@ pub async fn list_wishes(_req: Request, ctx: Ctx) -> Result<Response> {
     r.headers_mut().set("cache-control", "no-store")?;
     Ok(r)
 }
+
 

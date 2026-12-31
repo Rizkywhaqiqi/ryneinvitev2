@@ -113,4 +113,20 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(c.execute("SELECT status FROM invitation_entitlements").fetchone()[0],"revoked")
         self.assertEqual(c.execute("SELECT used FROM promotions").fetchone()[0],0)
 
+    def test_music_library_seed_and_exact_shared_asset(self):
+        c=db()
+        for p in sorted(MIGRATIONS.glob("000[3-7]*.sql")): c.executescript(p.read_text())
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM music_library").fetchone()[0],4)
+        self.assertEqual(c.execute("SELECT SUM(bytes) FROM music_library").fetchone()[0],1122184)
+        src="themes/preview-music/serat-v1.mp3"
+        self.assertEqual(c.execute("SELECT title FROM music_library WHERE r2_key=?",(src,)).fetchone()[0],"Serat — First Light")
+        self.assertIsNone(c.execute("SELECT id FROM music_library WHERE r2_key=?",(src+"?pt=forged",)).fetchone())
+        with self.assertRaises(sqlite3.IntegrityError):
+            c.execute("INSERT INTO music_library VALUES ('bad','test','test','media/private.mp3',1024,'now')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            c.execute("INSERT INTO music_library VALUES ('huge','test','test','themes/preview-music/huge.mp3',8388609,'now')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            c.execute("INSERT INTO music_library VALUES ('dup','test','test',?,1024,'now')",(src,))
+
 if __name__ == "__main__": unittest.main(verbosity=2)
+

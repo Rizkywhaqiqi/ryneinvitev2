@@ -189,7 +189,17 @@ pub async fn theme_save(mut req: Request, ctx: Ctx) -> Result<Response> {
     let vid = pick("template_version_id");
     if q_one(&d, "SELECT id FROM template_versions WHERE id = ? AND template_id = ?", &[s(&vid), s(&vs(&cur, "template_id"))]).await?.is_none() { return err(400, "Versi master tidak valid"); }
     let overrides = b.get("overrides").map(|v| v.to_string()).unwrap_or_else(|| vs(&cur, "overrides_json"));
-    let demo = b.get("demo").map(|v| v.to_string()).unwrap_or_else(|| vs(&cur, "demo_json"));
+    let mut demo = b.get("demo").cloned().unwrap_or_else(|| serde_json::from_str(&vs(&cur, "demo_json")).unwrap_or(json!({})));
+    if !demo.is_object() { return err(400,"Data pratinjau tidak valid"); }
+    if let Some(src) = b.get("music_src") {
+        let Some(src) = src.as_str() else { return err(400,"Musik tidak valid") };
+        demo["music"] = if src.is_empty() { json!({"src":"","title":""}) } else {
+            let Some(track) = crate::music::lookup(&d,src).await? else { return err(400,"Musik tidak ada dalam koleksi") };
+            json!({"src":track["src"],"title":track["title"]})
+        };
+    }
+    let demo = demo.to_string();
+    if demo.len() > 64 * 1024 { return err(413,"Data pratinjau terlalu besar"); }
     let tags = b.get("style_tags").map(|v| v.to_string()).unwrap_or_else(|| vs(&cur, "style_tags"));
     if overrides.len() > 64 * 1024 { return err(413, "Konfigurasi terlalu besar"); }
     let featured = b.get("featured").and_then(|v| v.as_bool()).map(|x| x as i64).unwrap_or(vi(&cur, "featured"));
@@ -342,3 +352,4 @@ pub async fn audit_logs(req: Request, ctx: Ctx) -> Result<Response> {
     let rows = q_all(&db(&ctx.env)?, "SELECT a.*, u.email AS actor_email FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.created_at DESC LIMIT 300", &[]).await?;
     ok(json!({ "items": rows }))
 }
+

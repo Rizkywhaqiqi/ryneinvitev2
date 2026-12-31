@@ -5,6 +5,7 @@ mod customer_data;
 mod doku;
 mod importer;
 mod invitations;
+mod music;
 mod orders;
 mod oauth;
 mod runtime;
@@ -50,6 +51,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .put_async("/api/auth/profile", auth::update_profile)
         .get_async("/api/public/config", catalog::config)
         .get_async("/api/public/catalog", catalog::catalog)
+        .get_async("/api/public/music", music::list)
         .get_async("/api/public/catalog/:slug", catalog::catalog_item)
         .get_async("/api/public/quote", orders::quote)
         .get_async("/api/public/inv/:slug/guest", invitations::public_guest)
@@ -85,6 +87,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .delete_async("/api/invitations/:id/guests/:gid", invitations::delete_guest)
         .get_async("/api/admin/overview", admin::overview)
         .get_async("/api/admin/templates", admin::templates)
+        .post_async("/api/admin/music", music::upload)
         .post_async("/api/admin/templates/import", admin::import_master)
         .post_async("/api/admin/templates/:tid/themes/import", admin::import_theme)
         .post_async("/api/admin/versions/:vid/:action", admin::version_action)
@@ -109,3 +112,4 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     };
     security_headers(resp, &path)
 }
+

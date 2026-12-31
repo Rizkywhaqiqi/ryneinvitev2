@@ -1,3 +1,4 @@
+import { AdminMusicLibrary } from "../components/MusicLibrary";
 import { FilePick } from "../components/FilePick";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes } from "react-router-dom";
@@ -5,7 +6,7 @@ import { api, apiUrl, dateID, rupiah } from "../lib/api";
 import { useApp } from "../lib/app";
 import InvitationFrame from "../components/InvitationFrame";
 
-const tabs = [["", "Ringkasan"], ["template", "Template & Tema"], ["konfigurasi", "Paket & Promo"], ["pengguna", "Pelanggan"], ["undangan", "Undangan"], ["pesanan", "Pesanan"], ["audit", "Audit"]];
+const tabs = [["", "Ringkasan"], ["template", "Template & Tema"], ["musik", "Music Library"], ["konfigurasi", "Paket & Promo"], ["pengguna", "Pelanggan"], ["undangan", "Undangan"], ["pesanan", "Pesanan"], ["audit", "Audit"]];
 
 export default function Admin() {
   return (
@@ -13,7 +14,7 @@ export default function Admin() {
       <p className="eyebrow">Superadmin</p><h1 className="display mt-2 text-6xl">Operasional</h1>
       <nav className="mt-8 flex gap-1 overflow-x-auto pb-2">{tabs.map(([to, l]) => <NavLink key={to} end to={`/admin${to ? "/" + to : ""}`} data-testid={`admin-tab-${to || "ringkasan"}`} className={({ isActive }) => `chip whitespace-nowrap ${isActive ? "chip-on" : "bg-white/50 hover:bg-white"}`}>{l}</NavLink>)}</nav>
       <div className="mt-8"><Routes>
-        <Route index element={<Overview />} /><Route path="template" element={<Templates />} /><Route path="konfigurasi" element={<Config />} />
+        <Route index element={<Overview />} /><Route path="template" element={<Templates />} /><Route path="musik" element={<AdminMusicLibrary />} /><Route path="konfigurasi" element={<Config />} />
         <Route path="pengguna" element={<Users />} /><Route path="undangan" element={<Table path="/api/admin/invitations" cols={[["title", "Judul"], ["email", "Pemilik"], ["package_code", "Paket"], ["entitlement_status", "Hak"], ["source", "Sumber"], ["status", "Status"], ["theme_name", "Tema"]]} />} />
         <Route path="pesanan" element={<Table path="/api/admin/orders" cols={[["invoice_number", "Invoice"], ["email", "Pelanggan"], ["package_code", "Paket"], ["total", "Total", "rp"], ["status", "Status"], ["created_at", "Dibuat", "date"]]} />} />
         <Route path="audit" element={<Table path="/api/admin/audit" cols={[["created_at", "Waktu", "date"], ["actor_email", "Aktor"], ["action", "Aksi"], ["target", "Target"], ["detail", "Detail"]]} />} />
@@ -121,3 +122,4 @@ function Table({ path, cols }: { path: string; cols: string[][] }) {
   const fmt = (v: any, t?: string) => (t === "rp" ? rupiah(v) : t === "date" ? dateID(v) : String(v ?? "—").slice(0, 120));
   return <div className="glass overflow-x-auto p-2"><table className="w-full min-w-[700px] text-sm" data-testid={`admin-table-${path.split("/").pop()}`}><thead><tr className="text-left text-stone">{cols.map(([k, l]) => <th key={k} className="p-3 font-normal">{l}</th>)}</tr></thead><tbody>{items.map((r, i) => <tr key={i} className="border-t border-ink/10">{cols.map(([k, , t]) => <td key={k} className="p-3">{fmt(r[k], t)}</td>)}</tr>)}</tbody></table>{!items.length && <p className="p-6 text-stone">Belum ada data.</p>}</div>;
 }
+

@@ -1,3 +1,4 @@
+import { MusicPicker, type MusicValue } from "../components/MusicLibrary";
 import { FilePick } from "../components/FilePick";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -135,7 +136,13 @@ export default function Editor() {
         <Block title="RSVP & musik">
           <label className="flex items-center gap-3"><input type="checkbox" checked={get(data, "rsvp.enabled") !== false} onChange={(e) => change(setPath(data, "rsvp.enabled", e.target.checked))} data-testid="field-rsvp.enabled" />Aktifkan RSVP</label>
           <label className="flex items-center gap-3"><input type="checkbox" checked={get(data, "wishes.enabled") !== false} onChange={(e) => change(setPath(data, "wishes.enabled", e.target.checked))} data-testid="field-wishes.enabled" />Aktifkan ucapan tamu</label>
-          {inv.music_upload ? <label className="block"><span className="label">Musik (MP3, maks. 8 MB)</span><FilePick disabled={inv.entitlement_status !== "active"} accept="audio/mpeg" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const r = await api(`/api/invitations/${id}/media`, { raw: f, contentType: "audio/mpeg" }); change(setPath(data, "music.src", r.url)); } catch (x: any) { setMsg(x.message); } }} data-testid="field-music-upload" /></label> : <p className="text-sm text-stone">Unggah musik sendiri tersedia di paket Story.</p>}
+          <MusicPicker value={get(data,"music") || {src:"",title:""}} privatePreview={preview?.music?.src} disabled={mediaBusy} onChange={async (v: MusicValue)=>{const next=setPath(latest.current.data,"music",v);change(next);if(await save(next,latest.current.title))setFrameKey(k=>k+1);}} />
+          {inv.music_upload ? <label className="block"><span className="label">Unggah musik sendiri (MP3, maks. 8 MB)</span><FilePick disabled={mediaBusy || inv.entitlement_status !== "active"} accept=".mp3,audio/mpeg" onChange={async (e) => {
+            const f=e.target.files?.[0]; e.currentTarget.value=""; if(!f || mediaLock.current) return;
+            if(f.size>8*1024*1024) {setMsg("Musik maksimal 8 MB");return;}
+            mediaLock.current=true;setMediaBusy(true);
+            try { const r=await api(`/api/invitations/${id}/media`,{raw:f,contentType:"audio/mpeg"}); const next=setPath(latest.current.data,"music",{src:r.url,title:f.name.replace(/\.mp3$/i,"").slice(0,120)});change(next);if(await save(next,latest.current.title))setFrameKey(k=>k+1); } catch(x:any){setMsg(x.message);} finally{mediaLock.current=false;setMediaBusy(false);}
+          }} data-testid="field-music-upload" /></label> : <p className="text-sm text-stone">Koleksi musik tersedia untuk semua paket. Unggah musik pribadi memerlukan paket yang mendukung fitur tersebut.</p>}
         </Block>
         <Block title="Bagian opsional">{SECTIONS.map(([k, l]) => <label key={k} className="flex items-center gap-3"><input type="checkbox" checked={get(data, `sections.${k}`) !== false} onChange={(e) => change(setPath(data, `sections.${k}`, e.target.checked))} data-testid={`section-toggle-${k}`} />{l}</label>)}</Block>
         </fieldset>
@@ -176,4 +183,5 @@ function ListEditor({ items, cfg, onChange, upload, testId }: { items: any[]; cf
     </div>
   );
 }
+
 
