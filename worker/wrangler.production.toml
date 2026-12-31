@@ -21,6 +21,9 @@ PUBLIC_ORIGIN = "https://ryneinvite.my.id"
 RUNTIME_ORIGIN = "https://ryneinvite.my.id"
 DOKU_ENV = "sandbox"
 DOKU_SANDBOX_ENABLED = "false"
+ORDERS_ENABLED = "false"
+# Until email verification/recovery is implemented, only verified Google identities.
+AUTH_GOOGLE_ONLY = "true"
 
 [[d1_databases]]
 binding = "DB"
