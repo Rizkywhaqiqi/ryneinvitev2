@@ -97,22 +97,52 @@ function Referral() {
 function Orders() {
   const [items, setItems] = useState<any[]>([]);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const load = () => api("/api/me/orders").then((r) => { setItems(r.items); setError(""); }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
   const pay = async (id: string) => {
-    setBusy(id); setError("");
+    setBusy(id); setError(""); setNotice("");
     try {
       const r = await api<{ payment_url: string }>(`/api/orders/${id}/pay`, { method: "POST" });
       location.assign(r.payment_url);
     } catch(e: any) { setError(e.message); } finally { setBusy(""); }
   };
+  const check = async (id: string) => {
+    setBusy(id); setError(""); setNotice("");
+    try {
+      const r = await api<{ status: string }>(`/api/orders/${id}/status`, { method: "POST" });
+      await load();
+      setNotice(r.status === "success" || r.status === "paid" ? "Pembayaran berhasil diverifikasi." :
+        r.status === "expired" ? "DOKU mengonfirmasi pembayaran kedaluwarsa. Anda dapat memesan ulang." :
+        "Status pembayaran belum final. Paket belum diaktifkan.");
+    } catch(e: any) { setError(e.message); } finally { setBusy(""); }
+  };
   return (
     <div className="glass overflow-x-auto p-2">
-      <div className="flex justify-between p-3"><span className="text-sm text-stone">Status pembayaran diperbarui setelah verifikasi server.</span><button className="btn-ghost" onClick={load}>Perbarui status</button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3"><span className="text-sm text-stone">Paket aktif setelah pembayaran terverifikasi.</span><button className="btn-ghost" disabled={!!busy} onClick={() => { setNotice(""); load(); }}>Muat ulang riwayat</button></div>
       {error && <p className="p-3 text-ember" role="alert">{error}</p>}
+      {notice && <p className="p-3 text-stone" role="status">{notice}</p>}
       <table className="w-full min-w-[560px] text-sm" data-testid="orders-table"><thead><tr className="text-left text-stone"><th className="p-3 font-normal">Invoice</th><th className="p-3 font-normal">Paket</th><th className="p-3 font-normal">Total</th><th className="p-3 font-normal">Status</th><th className="p-3 font-normal">Tanggal</th><th className="p-3 font-normal">Tindakan</th></tr></thead>
-      <tbody>{items.map((o) => <tr key={o.id} className="border-t border-ink/10"><td className="p-3">{o.invoice_number}</td><td className="p-3 capitalize">{o.package_code}</td><td className="p-3">{rupiah(o.total)}</td><td className="p-3">{o.status === "pending" && o.expires_at < Date.now() ? "Kedaluwarsa" : STATUS[o.status]}</td><td className="p-3">{dateID(o.created_at)}</td><td className="p-3">{o.status === "pending" && o.expires_at > Date.now() ? <button className="btn-ghost" disabled={!!busy} onClick={() => pay(o.id)}>Lanjut bayar</button> : o.status === "pending" ? <Link className="underline" to="/harga">Pesan ulang</Link> : null}</td></tr>)}</tbody></table>
+      <tbody>{items.map((o) => {
+        const pending = o.status === "pending";
+        const timedOut = o.expires_at <= Date.now();
+        const hasPayment = !!o.payment_status;
+        const linkReady = Number(o.payment_link_ready) === 1;
+        const canPay = pending && !timedOut && (!hasPayment || o.payment_status === "created" || (o.payment_status === "pending" && linkReady));
+        const needsCheck = pending && hasPayment;
+        const status = pending && timedOut ? (hasPayment ? "Perlu verifikasi DOKU" : "Kedaluwarsa") :
+          pending && o.payment_status === "created" && !linkReady ? "Tautan belum tersedia" : STATUS[o.status] || o.status;
+        return <tr key={o.id} className="border-t border-ink/10">
+          <td className="p-3">{o.invoice_number}</td><td className="p-3 capitalize">{o.package_code}</td><td className="p-3">{rupiah(o.total)}</td>
+          <td className="p-3">{status}</td><td className="p-3">{dateID(o.created_at)}</td>
+          <td className="p-3"><div className="flex flex-wrap gap-2">
+            {canPay && <button className="btn-ghost" disabled={!!busy} onClick={() => pay(o.id)}>{busy === o.id ? "Memproses…" : !hasPayment ? "Bayar" : linkReady ? "Lanjut bayar" : "Pulihkan pembayaran"}</button>}
+            {needsCheck && <button className="btn-ghost" disabled={!!busy} onClick={() => check(o.id)}>Cek status DOKU</button>}
+            {(o.status === "expired" || (pending && timedOut && !hasPayment)) && <Link className="underline" to="/harga">Pesan ulang</Link>}
+          </div></td>
+        </tr>;
+      })}</tbody></table>
       {!items.length && <p className="p-6 text-stone">Belum ada pembelian.</p>}</div>
   );
 }
