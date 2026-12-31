@@ -109,7 +109,13 @@ pub async fn cancel(req: Request, ctx: Ctx) -> Result<Response> {
     let id=ctx.param("id").cloned().unwrap_or_default();
     let d=db(&ctx.env)?;
     let changed=exec(&d,"UPDATE orders SET status='cancelled' WHERE id=? AND user_id=? AND status='pending' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=orders.id)",&[s(&id),s(&u.id)]).await?;
-    if changed != 1 { return err(409,"Pesanan tidak dapat dibatalkan. Jika pembayaran sudah diajukan, periksa status DOKU."); }
+    // D1 may include trigger-driven row updates in meta.changes. The unique order ID
+    // ensures at most one order is affected, so any nonzero change is success.
+    if changed == 0 {
+        let state = q_one(&d,"SELECT status FROM orders WHERE id=? AND user_id=?",&[s(&id),s(&u.id)]).await?;
+        if !state.is_some_and(|row| vs(&row,"status")=="cancelled") { return err(409,"Pesanan tidak dapat dibatalkan. Jika pembayaran sudah diajukan, periksa status DOKU."); }
+        return ok(json!({"ok":true})); // idempotent cancel retry
+    }
     audit(&ctx.env,Some(&u.id),"order.cancel",&id,json!({}),&client_ip(&req)).await;
     ok(json!({"ok":true}))
 }

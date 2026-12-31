@@ -67,7 +67,9 @@ with cf.ThreadPoolExecutor(2) as ex:
 check("parallel checkout reuses invoice",bool(same[0].get("id")) and same[0].get("id")==same[1].get("id"),same)
 check("checkout replay rejects different package",cust.req("POST","/api/orders",json={**order_payload,"package_code":"alive"}).status_code==409)
 if same[0].get("id"):
-    check("cancel unsubmitted checkout",cust.req("POST",f"/api/orders/{same[0]['id']}/cancel").status_code==200)
+    cancelled=cust.req("POST",f"/api/orders/{same[0]['id']}/cancel")
+    check("cancel unsubmitted checkout",cancelled.status_code==200,cancelled.status_code)
+    check("cancelled invoice status",any(row["id"]==same[0]["id"] and row["status"]=="cancelled" for row in cust.req("GET","/api/me/orders").json()["items"]))
     check("cancel releases entitlement",not any(e["id"]==same[0]["entitlement_id"] for e in cust.req("GET","/api/me/entitlements").json()["items"]))
 
 self_ref = cust.req("GET", "/api/auth/me").json()["user"]["referral_code"]

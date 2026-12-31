@@ -48,10 +48,10 @@ function MyInvitations() {
             <div className="min-w-0 flex-1">
               <p className="eyebrow">{CATEGORY_LABEL[i.category_code]} · {i.package_code}</p>
               <h3 className="mt-1 truncate font-display text-2xl">{i.title}</h3>
-              <p className="mt-1 text-sm"><span className={`rounded-full px-2 py-0.5 text-xs ${i.status === "published" ? "bg-pine text-white" : "bg-mist"}`} data-testid={`invitation-status-${i.id}`}>{STATUS[i.status]}</span>{i.entitlement_status === "pending" && <span className="ml-2 text-xs text-ember">Menunggu pembayaran</span>}</p>
+              <p className="mt-1 text-sm"><span className={`rounded-full px-2 py-0.5 text-xs ${i.status === "published" ? "bg-pine text-white" : "bg-mist"}`} data-testid={`invitation-status-${i.id}`}>{i.entitlement_status === "revoked" ? "Hak dibatalkan" : STATUS[i.status]}</span>{i.entitlement_status === "pending" && <span className="ml-2 text-xs text-ember">Menunggu pembayaran</span>}</p>
               <p className="mt-1 text-xs text-stone">Aktif hingga: {i.active_until ? dateID(i.active_until) : "Dimulai saat terbit"} · {i.guest_count} tamu</p>
               <div className="mt-3 flex flex-wrap gap-1.5 text-sm">
-                <Link to={`/editor/${i.id}`} className="chip bg-white/60" data-testid={`invitation-edit-${i.id}`}>Edit & pratinjau</Link>
+                {i.entitlement_status !== "revoked" && <Link to={`/editor/${i.id}`} className="chip bg-white/60" data-testid={`invitation-edit-${i.id}`}>Edit & pratinjau</Link>}
                 
                 {i.entitlement_status === "active" ? <Link to={`/tamu/${i.id}`} className="chip bg-white/60" data-testid={`invitation-guests-${i.id}`}>Kelola tamu</Link> : <Link to="/dashboard/riwayat" className="chip bg-white/60">Status pembayaran</Link>}
                 {i.status === "published" && <a className="chip bg-white/60" href={`https://wa.me/?text=${encodeURIComponent(url)}`} target="_blank" rel="noopener noreferrer" data-testid={`invitation-share-${i.id}`}>Bagikan</a>}
