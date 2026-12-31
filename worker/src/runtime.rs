@@ -110,7 +110,7 @@ pub fn build_html(env: &Env, index: &str, base: &str, payload: &Value, cache: &s
     let nonce = rand_hex(12);
     let data = payload.to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
     let inject = format!(
-        "<base href=\"{}\"><script nonce=\"{}\">window.__RYNE__={};</script><script src=\"{}/api/rt/sdk.js?v=2\"></script>",
+        "<base href=\"{}\"><script nonce=\"{}\">window.__RYNE__={};</script><script src=\"{}/api/rt/sdk.js?v=3\"></script>",
         base, nonce, data, rt_origin(env)
     );
     let lower = index.to_ascii_lowercase();
@@ -159,10 +159,12 @@ pub async fn demo_payload(d: &D1Database, theme: &Value, mode: &str, origin: &st
     data["invitation"]["category"] = json!(vs(theme, "category_code"));
     let overrides: Value = serde_json::from_str(&vs(theme, "overrides_json")).unwrap_or(json!({}));
     let assets: Value = serde_json::from_str(&vs(theme, "assets_json")).unwrap_or(json!({}));
-    Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "parentOrigin": origin }))
+    let manifest: Value = serde_json::from_str(&vs(theme, "manifest_json")).unwrap_or(json!({}));
+    let background_photo = crate::customer_data::supports_background(&manifest);
+    Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "master": manifest["id"], "background_photo": background_photo, "parentOrigin": origin }))
 }
 
-const THEME_Q: &str = "SELECT t.*, v.status AS version_status, v.assets_json FROM themes t JOIN template_versions v ON v.id = t.template_version_id";
+const THEME_Q: &str = "SELECT t.*, v.status AS version_status, v.assets_json, v.manifest_json FROM themes t JOIN template_versions v ON v.id = t.template_version_id";
 
 pub async fn render_theme(req: Request, ctx: Ctx) -> Result<Response> {
     let slug = ctx.param("slug").cloned().unwrap_or_default();
@@ -188,7 +190,7 @@ pub async fn render_version(req: Request, ctx: Ctx) -> Result<Response> {
     let Some(v) = q_one(&d, "SELECT status, manifest_json, assets_json FROM template_versions WHERE id = ?", &[s(&vid)]).await? else { return err(404, "Tidak ditemukan") };
     let manifest: Value = serde_json::from_str(&vs(&v, "manifest_json")).unwrap_or(json!({}));
     let cat = manifest["category"].as_str().unwrap_or("wedding").to_string();
-    let fake = json!({ "category_code": cat, "demo_json": "{}", "overrides_json": "{}", "assets_json": vs(&v, "assets_json") });
+    let fake = json!({ "category_code": cat, "demo_json": "{}", "overrides_json": "{}", "assets_json": vs(&v, "assets_json"), "manifest_json": vs(&v, "manifest_json") });
     let payload = demo_payload(&d, &fake, "preview", &origin(&ctx.env)).await?;
     let st = vs(&v, "status");
     let Some(index) = load_index(&ctx.env, &vid, st != "approved").await? else { return err(404, "Berkas tidak ditemukan") };
@@ -200,7 +202,7 @@ pub async fn render_draft(req: Request, ctx: Ctx) -> Result<Response> {
     let pt = query_param(&req, "pt").unwrap_or_default();
     if !verify_token(&ctx.env, &pt, &format!("inv:{}", id)) { return message_page(&ctx.env, "Akses ditolak", "Tautan pratinjau tidak valid."); }
     let d = db(&ctx.env)?;
-    let Some(inv) = q_one(&d, "SELECT i.*, t.overrides_json, t.template_version_id, v.status AS version_status, v.assets_json FROM invitations i JOIN themes t ON t.id = i.theme_id JOIN template_versions v ON v.id = t.template_version_id JOIN invitation_entitlements e ON e.invitation_id=i.id JOIN users u ON u.id=i.owner_id WHERE i.id = ? AND i.deleted_at IS NULL AND e.status <> 'revoked' AND u.status='active'", &[s(&id)]).await? else { return err(404, "Tidak ditemukan") };
+    let Some(inv) = q_one(&d, "SELECT i.*, t.overrides_json, t.template_version_id, v.status AS version_status, v.assets_json, v.manifest_json FROM invitations i JOIN themes t ON t.id = i.theme_id JOIN template_versions v ON v.id = t.template_version_id JOIN invitation_entitlements e ON e.invitation_id=i.id JOIN users u ON u.id=i.owner_id WHERE i.id = ? AND i.deleted_at IS NULL AND e.status <> 'revoked' AND u.status='active'", &[s(&id)]).await? else { return err(404, "Tidak ditemukan") };
     let mut payload = invitation_payload(&d, &inv, "preview", &origin(&ctx.env)).await?;
     crate::customer_data::sign_media(&mut payload["data"],&pt);
     let vid = vs(&inv, "template_version_id");
@@ -218,7 +220,10 @@ pub async fn invitation_payload(d: &D1Database, inv: &Value, mode: &str, origin:
     data["invitation"] = json!({ "id": vs(inv, "id"), "slug": vs(inv, "slug"), "title": vs(inv, "title"), "category": vs(inv, "category_code") });
     let overrides: Value = serde_json::from_str(&vs(inv, "overrides_json")).unwrap_or(json!({}));
     let assets: Value = serde_json::from_str(&vs(inv, "assets_json")).unwrap_or(json!({}));
-    Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "parentOrigin": origin }))
+    let manifest: Value = serde_json::from_str(&vs(inv, "manifest_json")).unwrap_or(json!({}));
+    let background_photo = crate::customer_data::supports_background(&manifest);
+    if !background_photo { if let Some(obj) = data.as_object_mut() { obj.remove("background"); } }
+    Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "master": manifest["id"], "background_photo": background_photo, "parentOrigin": origin }))
 }
 
 pub async fn render_invitation(_req: Request, ctx: Ctx) -> Result<Response> {
@@ -246,3 +251,4 @@ pub async fn purge_invitation(env: &Env, slug: &str) {
     let key = format!("{}/api/render/inv/{}", rt_origin(env), slug);
     let _ = Cache::default().delete(key.as_str(), false).await;
 }
+

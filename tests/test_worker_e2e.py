@@ -95,6 +95,8 @@ check("draft media not anonymous",httpx.get(API+media_url).status_code==404)
 check("draft media owner only",cust.req("GET",media_url).status_code==200 and other.req("GET",media_url).status_code==404)
 check("signed preview media works",httpx.get(API+media_url+"?pt="+d["preview_token"]).status_code==200)
 check("foreign media reference rejected",cust.req("PUT",f"/api/invitations/{inv['id']}",json={"data":{"cover":{"photo":media_url}}}).status_code==403)
+check("foreign background media reference rejected",cust.req("PUT",f"/api/invitations/{inv['id']}",json={"data":{"background":{"photo":media_url}}}).status_code==403)
+check("external background URL rejected",cust.req("PUT",f"/api/invitations/{inv2['id']}",json={"data":{"background":{"photo":"https://example.test/photo.webp"}}}).status_code==403)
 data["cover"]={"photo":media_url}; data["private_email"]="do-not-publish@example.test"
 check("save strips private keys",cust.req("PUT",f"/api/invitations/{inv2['id']}",json={"data":data}).status_code==200)
 pub = cust.req("POST", f"/api/invitations/{inv2['id']}/publish").json()
@@ -122,6 +124,25 @@ check("unpublish removes snapshot", cust.req("POST", f"/api/invitations/{inv2['i
 
 check("unpublish revokes public media",httpx.get(API+media_url).status_code==404)
 check("unpublish revokes public wishes",httpx.get(API+f"/api/public/inv/{slug}/wishes").json()["items"]==[])
+
+# Serat uses the existing customer upload authorization, snapshot and revocation.
+check("grant Essential for Serat background", admin.req("POST", "/api/admin/entitlements/grant", json={"email":email,"package_code":"essential","note":"Uji latar foto"}).status_code==200)
+e = next(e for e in cust.req("GET","/api/me/entitlements").json()["items"] if e["package_code"]=="essential" and e["status"]=="active" and not e.get("invitation_id"))
+serat = cust.req("POST","/api/invitations",json={"entitlement_id":e["id"],"theme_slug":ess_theme,"title":"Latar foto"}).json()
+sid=serat["id"]
+sd=cust.req("GET",f"/api/invitations/{sid}").json()
+check("Serat background enabled on Essential",sd["theme"]["background_photo"] is True)
+bg=cust.req("POST",f"/api/invitations/{sid}/media",content=png).json()["url"]
+sdata=sd["invitation"]["data_json"];sdata["background"]={"photo":bg}
+check("save own photo background",cust.req("PUT",f"/api/invitations/{sid}",json={"data":sdata}).status_code==200)
+check("background remains private until publication",httpx.get(API+bg).status_code==404)
+sr=cust.req("POST",f"/api/invitations/{sid}/publish").json()
+check("Serat background snapshot publishes",sr.get("ok") and bg in httpx.get(API+f"/api/render/inv/{sr['slug']}").text and httpx.get(API+bg).status_code==200)
+sdata["background"]={"photo":""}
+check("remove background without changing cover",cust.req("PUT",f"/api/invitations/{sid}",json={"data":sdata}).status_code==200)
+check("republish plain background",cust.req("POST",f"/api/invitations/{sid}/publish").json().get("ok"))
+check("old background private after re-publication",httpx.get(API+bg).status_code==404)
+
 
 def zip_bytes(files):
     b = io.BytesIO()
@@ -154,5 +175,6 @@ ok = sum(1 for r in results if r[1]); print(f"\n{ok}/{len(results)} passed")
 report=pathlib.Path(os.environ.get("RYNE_TEST_REPORT","test_reports/worker_e2e.json")); report.parent.mkdir(parents=True,exist_ok=True)
 report.write_text(json.dumps([{"test": n, "passed": p, "info": str(i)} for n, p, i in results],indent=2))
 raise SystemExit(0 if ok == len(results) else 1)
+
 
 

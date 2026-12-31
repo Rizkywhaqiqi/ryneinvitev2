@@ -34,7 +34,7 @@ fn project(value: &Value, shape: &Value) -> std::result::Result<Value, &'static 
 
 pub fn public_data(value: &Value) -> std::result::Result<Value, &'static str> {
     project(value, &json!({
-        "headline":"","quote":{"text":"","source":""},"cover":{"photo":""},
+        "headline":"","quote":{"text":"","source":""},"cover":{"photo":""},"background":{"photo":""},
         "hosts":[{"name":"","full_name":"","parents":"","age":"","photo":""}],
         "events":[{"id":"","name":"","date":"","start":"","end":"","timezone":"","venue":{"name":"","address":"","map_url":""}}],
         "rundown":[{"time":"","title":""}], "gallery":[{"src":"","caption":""}],
@@ -47,9 +47,16 @@ pub fn public_data(value: &Value) -> std::result::Result<Value, &'static str> {
     }))
 }
 
+// Serat's original approved master is supported without re-importing its ZIP.
+pub fn supports_background(manifest: &Value) -> bool {
+    manifest["id"].as_str() == Some("serat") ||
+        manifest["capabilities"].as_array().is_some_and(|items| items.iter().any(|v| v.as_str() == Some("background_photo")))
+}
+
 fn media_refs(data: &Value) -> Vec<(&str, &'static str)> {
     let mut refs = Vec::new();
     if let Some(v) = data["cover"]["photo"].as_str() { refs.push((v, "image")); }
+    if let Some(v) = data["background"]["photo"].as_str() { refs.push((v, "image")); }
     for (list, key) in [("hosts","photo"),("gallery","src")] {
         if let Some(items) = data[list].as_array() {
             for item in items { if let Some(v) = item[key].as_str() { refs.push((v, "image")); } }
@@ -96,6 +103,24 @@ mod tests {
         assert!(public_data(&json!({"hosts":"bad"})).is_err());
     }
     #[test]
+    fn background_is_opt_in_for_other_masters() {
+        assert!(supports_background(&json!({"id":"serat"})));
+        assert!(supports_background(&json!({"id":"future","capabilities":["background_photo"]})));
+        assert!(!supports_background(&json!({"id":"other","capabilities":["music"]})));
+    }
+    #[test]
+    fn background_photo_is_projected_and_authorized_as_image() {
+        let url = "/api/pub/media/a/background.webp";
+        let mut data = public_data(&json!({"background":{"photo":url,"unknown":"private"}})).unwrap();
+        assert_eq!(data, json!({"background":{"photo":url}}));
+        assert_eq!(media_refs(&data), vec![(url, "image")]);
+        assert!(references_media(&data, "media/a/background.webp"));
+        sign_media(&mut data, "token");
+        assert_eq!(data["background"]["photo"], "/api/pub/media/a/background.webp?pt=token");
+        assert!(!references_media(&json!({"background":{"photo":""}}), "media/a/background.webp"));
+        assert!(public_data(&json!({"background":{"photo":123}})).is_err());
+    }
+    #[test]
     fn media_reference_exact_and_token_not_persisted() {
         let mut d=json!({"cover":{"photo":"/api/pub/media/a/b.png"},"headline":"/api/pub/media/a/c.png"});
         assert!(references_media(&d,"media/a/b.png"));
@@ -104,4 +129,5 @@ mod tests {
         assert_eq!(d["cover"]["photo"],"/api/pub/media/a/b.png?pt=token");
     }
 }
+
 

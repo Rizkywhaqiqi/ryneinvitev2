@@ -90,7 +90,9 @@ export default function Editor() {
       ? v + "?pt=" + encodeURIComponent(d.preview_token)
       : Array.isArray(v) ? v.map(signed)
       : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, item]) => [k, signed(item)])) : v;
-    return signed({ ...data, labels: d.labels, invitation: { id, slug: d.invitation.slug, title, category: d.invitation.category_code }, contract: "ryne.data@1" });
+    const visibleData = { ...data };
+    if (!d.theme.background_photo) delete visibleData.background;
+    return signed({ ...visibleData, labels: d.labels, invitation: { id, slug: d.invitation.slug, title, category: d.invitation.category_code }, contract: "ryne.data@1" });
   }, [data, d, title, id]);
   if (loadError) return <div className="p-12 text-center"><p>{loadError}</p><Link to="/dashboard" className="underline">Kembali ke dasbor</Link></div>;
   if (!d || !data) return <p className="p-24 text-center text-stone">Memuat editor…</p>;
@@ -132,6 +134,16 @@ export default function Editor() {
         {Object.entries(LISTS).filter(([k]) => fields.includes(k.split(".")[0]) || k === "hosts").map(([k, cfg]) => (
           <Block key={k} title={cfg.label}><ListEditor items={get(data, k) || []} cfg={cfg} upload={upload} onChange={(v) => change(setPath(data, k, v))} testId={k} /></Block>
         ))}
+        {d.theme.background_photo && <Block title="Latar belakang undangan">
+          <p className="text-sm text-stone">Pilih latar bawaan atau gunakan foto sendiri. Efek dan posisi foto mengikuti desain template; foto sampul dan galeri tetap terpisah.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-mist/60 p-3" data-testid="background-mode">
+            <span className="text-sm font-medium">Aktif: {get(data,"background.photo") ? "Foto sendiri" : "Latar bawaan"}</span>
+            {get(data,"background.photo") && <button type="button" className="btn-ghost py-2 text-sm" onClick={() => change(setPath(latest.current.data,"background.photo",""))}>Kembali ke bawaan</button>}
+          </div>
+          <ImageField label="Foto latar (opsional)" value={get(data,"background.photo")} onUpload={upload} onChange={(v) => change(setPath(latest.current.data,"background.photo",v))} testId="background" />
+          {get(data,"cover.photo") && <button type="button" className="btn-ghost justify-self-start text-sm" onClick={() => change(setPath(latest.current.data,"background.photo",get(latest.current.data,"cover.photo")))}>Gunakan foto sampul</button>}
+          <p className="text-xs text-stone">Foto baru menggunakan kuota media paket. Menggunakan foto sampul tidak menambah unggahan.</p>
+        </Block>}
         <Block title="Dress code"><Text p="dresscode.text" label="Keterangan" /><label className="block"><span className="label">Warna (pisahkan dengan koma, format #hex)</span><input className="field" defaultValue={(get(data, "dresscode.colors") || []).join(", ")} onBlur={(e) => change(setPath(data, "dresscode.colors", e.target.value.split(",").map((x) => x.trim()).filter((x) => /^#[0-9a-f]{3,8}$/i.test(x))))} data-testid="field-dresscode.colors" /></label></Block>
         <Block title="RSVP & musik">
           <label className="flex items-center gap-3"><input type="checkbox" checked={get(data, "rsvp.enabled") !== false} onChange={(e) => change(setPath(data, "rsvp.enabled", e.target.checked))} data-testid="field-rsvp.enabled" />Aktifkan RSVP</label>
@@ -183,5 +195,6 @@ function ListEditor({ items, cfg, onChange, upload, testId }: { items: any[]; cf
     </div>
   );
 }
+
 
 

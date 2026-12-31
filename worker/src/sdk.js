@@ -145,6 +145,58 @@
 
   function emit(type, payload) { (listeners[type] || []).forEach(function (cb) { try { cb(payload); } catch (e) { console.error(e); } }); }
 
+  // Compatibility enhancement for Serat masters already published in R2.
+  // A single static decorative photo behind the invitation content; no scroll handlers.
+  var seratBg = null;
+  function applyCustomerBackground(data) {
+    if (boot.master !== "serat" && boot.background_photo !== true) return;
+    var photo = get(data, "background.photo");
+    var valid = typeof photo === "string" && /^\/api\/pub\/media\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+(?:\?pt=[a-zA-Z0-9_.:%~-]+)?$/.test(photo);
+    // Opt-in masters control the placement, z-index, opacity and glass effect in CSS.
+    var slots = document.querySelectorAll("img[data-ryne-background-photo]");
+    if (slots.length) {
+      slots.forEach(function (img) {
+        if (valid) { if (img.getAttribute("src") !== photo) img.setAttribute("src", photo); }
+        else { img.removeAttribute("src"); }
+        img.hidden = !valid;
+      });
+      return;
+    }
+    // Backwards compatibility: already-approved Serat has no explicit slot.
+    if (boot.master !== "serat") return;
+    var main = document.querySelector("main#main");
+    if (!main) return;
+    if (!valid) {
+      if (seratBg) { seratBg.remove(); seratBg = null; }
+      main.classList.remove("ryne-serat-glass");
+      return;
+    }
+    if (!seratBg) {
+      var style = document.getElementById("ryne-serat-glass-css");
+      if (!style) {
+        style = document.createElement("style");
+        style.id = "ryne-serat-glass-css";
+        style.textContent = "#ryne-serat-background{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:var(--ryne-paper,#f3ede4)}" +
+          "#ryne-serat-background img{position:absolute;inset:-8px;width:calc(100% + 16px);height:calc(100% + 16px);max-width:none;object-fit:cover;opacity:.29;filter:blur(3px)}" +
+          "#ryne-serat-background::after{content:'';position:absolute;inset:0;background:linear-gradient(145deg,rgba(255,255,255,.38),rgba(255,255,255,0) 45%,rgba(255,255,255,.24))}" +
+          "main.ryne-serat-glass{position:relative;z-index:1}" +
+          ".ryne-lowpower #ryne-serat-background img{filter:none}";
+        document.head.appendChild(style);
+      }
+      seratBg = document.createElement("div");
+      seratBg.id = "ryne-serat-background";
+      seratBg.setAttribute("aria-hidden", "true");
+      var image = document.createElement("img");
+      image.alt = "";
+      image.decoding = "async";
+      seratBg.appendChild(image);
+      main.before(seratBg);
+    }
+    main.classList.add("ryne-serat-glass");
+    var img = seratBg.firstElementChild;
+    if (img.getAttribute("src") !== photo) img.setAttribute("src", photo);
+  }
+
   var Ryne = {
     version: "1.0.0",
     mode: boot.mode || "demo",
@@ -187,7 +239,7 @@
     } else if (m.type === "data" && m.data && typeof m.data === "object") {
       var g = Ryne.data.guest;
       Ryne.data = m.data; if (g && !m.data.guest) Ryne.data.guest = g;
-      Ryne.bind(); emit("data", Ryne.data);
+      Ryne.bind(); applyCustomerBackground(Ryne.data); emit("data", Ryne.data);
     } else if (m.type === "theme" && m.theme && typeof m.theme === "object") {
       Ryne.theme = m.theme; applyTheme(Ryne.theme, Ryne.assets); emit("theme", Ryne.theme);
     } else if (m.type === "guest") {
@@ -206,8 +258,10 @@
     if (Ryne.lowPower) document.documentElement.classList.add("ryne-lowpower");
     applyTheme(Ryne.theme, Ryne.assets);
     Ryne.bind();
+    applyCustomerBackground(Ryne.data);
     Ryne._ready = true;
     if (channel) window.parent.postMessage({ ns: "ryne", v: 1, type: "loaded", bridge: bridge }, parentOrigin, [channel.port2]);
     emit("ready", Ryne.data);
   });
 })();
+

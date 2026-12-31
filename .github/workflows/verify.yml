@@ -138,3 +138,6 @@ jobs:
         working-directory: frontend
       - run: pip install 'playwright>=1.50,<2' && python -m playwright install --with-deps chromium
       - run: python tests/test_image_optimizer.py /tmp/ryne-photo-test/optimizeImage.js
+      - run: node --test tests/test_serat_background.cjs
+      - run: python tests/test_background_browser.py
+

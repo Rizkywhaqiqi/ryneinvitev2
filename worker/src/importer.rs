@@ -9,7 +9,7 @@ const MAX_TOTAL: u64 = 60 * 1024 * 1024;
 const MAX_RATIO: u64 = 120;
 const ALLOWED_HOSTS: [&str; 2] = ["fonts.googleapis.com", "fonts.gstatic.com"];
 const PACKAGES: [&str; 3] = ["essential", "alive", "story"];
-const CAPS: [&str; 9] = ["schedule", "location", "rsvp", "wishes", "gift", "guestpass", "music", "gallery", "story"];
+const CAPS: [&str; 10] = ["schedule", "location", "rsvp", "wishes", "gift", "guestpass", "music", "gallery", "story", "background_photo"];
 
 pub struct Extracted {
     pub files: Vec<(String, Vec<u8>)>,
@@ -154,6 +154,9 @@ pub fn validate_manifest(files: &[(String, Vec<u8>)]) -> std::result::Result<(Va
     }
     let index = String::from_utf8_lossy(find(files, "index.html").unwrap()).to_ascii_lowercase();
     if !index.contains("<head") { return Err("index.html wajib memiliki <head>".into()); }
+    if m["capabilities"].as_array().is_some_and(|items| items.iter().any(|v| v.as_str() == Some("background_photo"))) && !index.contains("data-ryne-background-photo") {
+        return Err("Kapabilitas background_photo memerlukan slot data-ryne-background-photo pada index.html".into());
+    }
     Ok((m, a))
 }
 
@@ -169,3 +172,4 @@ pub fn theme_spec(manifest: &Value, assets: &Value, overrides: &Value, origin: &
     json!({ "standard": "ryne.theme@1", "master": manifest["id"], "master_version": manifest["version"], "slots": slots,
         "theme_json_example": { "id": "nama-tema-baru", "name": "Nama Tema", "category": manifest["category"], "style_tags": manifest["style_tags"], "colors": overrides["colors"], "fonts": overrides["fonts"], "slots": { "slot-id": "assets/nama-file.webp" } } })
 }
+
