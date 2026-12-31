@@ -1,3 +1,4 @@
+mod brevo;
 mod admin;
 mod auth;
 mod catalog;
@@ -124,3 +125,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
 }
 
 
+
+#[event(scheduled)]
+pub async fn process_mail(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+    if brevo::drain(&env).await.is_err() { console_warn!("brevo.outbox_failed"); }
+}

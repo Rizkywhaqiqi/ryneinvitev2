@@ -1,0 +1,31 @@
+name: Build production bundle
+on:
+  push:
+    branches: [prepare/doku-live-gated]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: yarn install --frozen-lockfile --non-interactive && yarn build
+        working-directory: frontend
+      - run: rustup target add wasm32-unknown-unknown && cargo install worker-build --version 0.10.0 --locked
+      - run: npm ci && npx wrangler deploy --dry-run --config wrangler.production.toml --outdir ../release
+        working-directory: worker
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ryneinvite-bundle
+          path: |
+            release/
+            frontend/dist/
+          retention-days: 1
+          if-no-files-found: error

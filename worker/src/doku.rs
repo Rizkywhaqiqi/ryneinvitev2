@@ -1,4 +1,4 @@
-// Sandbox-only Checkout adapter. Production activation requires reconciliation/refund tests.
+// Explicitly gated Checkout adapter. Production activation requires reconciliation/refund tests.
 use crate::auth::User;
 use crate::util::*;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -7,15 +7,27 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use worker::*;
 const TARGET: &str = "/checkout/v1/payment";
-const API: &str = "https://api-sandbox.doku.com/checkout/v1/payment";
+const SANDBOX_API: &str = "https://api-sandbox.doku.com/checkout/v1/payment";
 const WEBHOOK: &str = "/api/payments/doku/notification";
 const HOLD: i64 = 8_640_000_000_000_000; // hold promo until provider status is resolved
-struct Config { client: String, key: String }
+struct Config { client: String, key: String, host: String, live: bool }
+fn valid_live_host(host: &str) -> bool {
+    let Some(label) = host.strip_suffix(".doku.com") else { return false };
+    !label.is_empty() && label.len() <= 63 && !label.contains("sandbox")
+        && !label.starts_with('-') && !label.ends_with('-')
+        && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
 fn config(env: &Env) -> Option<Config> {
-    if var(env, "DOKU_ENV") != "sandbox" || var(env, "DOKU_SANDBOX_ENABLED") != "true" { return None; }
+    let live = match (var(env,"DOKU_ENV").as_str(), var(env,"DOKU_SANDBOX_ENABLED").as_str(), var(env,"DOKU_LIVE_ENABLED").as_str()) {
+        ("sandbox","true","" | "false") if var(env,"PUBLIC_ORIGIN") != "https://ryneinvite.my.id" => false,
+        ("production","false","true") if var(env,"PUBLIC_ORIGIN") == "https://ryneinvite.my.id" => true,
+        _ => return None,
+    };
+    let host = if live { var(env,"DOKU_CHECKOUT_HOST") } else { "sandbox.doku.com".to_string() };
+    if live && !valid_live_host(&host) { return None; }
     let client = env.secret("DOKU_CLIENT_ID").ok()?.to_string();
     let key = env.secret("DOKU_SECRET_KEY").ok()?.to_string();
-    if client.is_empty() || key.is_empty() { None } else { Some(Config { client, key }) }
+    if client.is_empty() || key.is_empty() { None } else { Some(Config { client, key, live, host }) }
 }
 
 fn signature(client: &str, id: &str, stamp_type: &str, stamp: &str, target: &str, body: &[u8], key: &str) -> String {
@@ -33,34 +45,35 @@ fn get_signature(client: &str, id: &str, stamp_type: &str, stamp: &str, target: 
     format!("HMACSHA256={}",B64.encode(mac.finalize().into_bytes()))
 }
 fn header(h: &Headers, name: &str) -> String { h.get(name).ok().flatten().unwrap_or_default() }
-fn safe_payment_url(raw: &str) -> bool {
+fn safe_payment_url(host: &str, raw: &str) -> bool {
     Url::parse(raw).ok().map(|u| {
         let checkout_route = ["/checkout-link-v2/", "/checkout/link/"].iter().any(|prefix| {
             u.path().strip_prefix(*prefix).map(|suffix| !suffix.is_empty()).unwrap_or(false)
         });
-        u.scheme() == "https" && u.host_str() == Some("sandbox.doku.com")
+        u.scheme() == "https" && u.host_str() == Some(host)
             && u.username().is_empty() && u.password().is_none() && u.port().is_none()
             && checkout_route
     }).unwrap_or(false)
 }
-// Use only the signed response from the sandbox API. DOKU documents the canonical
+// Use only the signed response from the selected API. DOKU documents the canonical
 // checkout-link-v2 URL with its token_id as the final path segment. If a new URL
 // variant is not allowlisted, never redirect to it; use the canonical sandbox
 // route with the authenticated token instead. The order is still matched below.
-fn checkout_payment_url(payment: &Value) -> (Option<String>, &'static str) {
+fn checkout_payment_url(host: &str, payment: &Value) -> (Option<String>, &'static str) {
     let raw = payment["url"].as_str().unwrap_or("");
     let alternate = payment["checkout_url"].as_str().unwrap_or("");
     if !raw.is_empty() && !alternate.is_empty() && raw != alternate {
         return (None, "conflicting_urls");
     }
     let candidate = if raw.is_empty() { alternate } else { raw };
-    if safe_payment_url(candidate) {
+    if safe_payment_url(host, candidate) {
         return (Some(candidate.to_owned()), "provider_url");
     }
+    if host != "sandbox.doku.com" { return (None, "unexpected_live_url"); }
     let token = payment["token_id"].as_str().unwrap_or("");
     if (16..=256).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         let canonical = format!("https://sandbox.doku.com/checkout-link-v2/{}",token);
-        if safe_payment_url(&canonical) { return (Some(canonical), "canonical_token"); }
+        if safe_payment_url(host, &canonical) { return (Some(canonical), "canonical_token"); }
     }
     (None, if candidate.is_empty() { "missing_url_and_token" } else { "unrecognized_url_and_token" })
 }
@@ -97,7 +110,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     if vs(&order,"status") != "pending" || vi(&order,"expires_at") < now_ms() { return err(409,"Pesanan sudah tidak dapat dibayar"); }
     let origin = var(env,"PUBLIC_ORIGIN").trim_end_matches('/').to_string();
     let valid_origin = Url::parse(&origin).ok().map(|u| u.scheme()=="https" && u.path()=="/" && u.query().is_none() && u.fragment().is_none() && u.username().is_empty() && u.password().is_none()).unwrap_or(false);
-    if !valid_origin { return err(503,"URL sandbox publik HTTPS belum disiapkan"); }
+    if !valid_origin { return err(503,"URL publik HTTPS belum disiapkan"); }
     let total = vi(&order,"total");
     let invoice = vs(&order,"invoice_number");
     if total <= 0 { return err(409,"Nilai pesanan tidak valid"); }
@@ -107,7 +120,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     let (payment_id, request_id, body, resuming);
     if let Some(p) = q_one(&d,"SELECT id,request_id,amount,status,payment_url,created_at,updated_at,checkout_request_json FROM payments WHERE order_id = ? AND provider = 'doku'",&[s(id)]).await? {
         let url = vs(&p,"payment_url");
-        if vs(&p,"status") == "pending" && safe_payment_url(&url) { return ok(json!({"payment_url":url})); }
+        if vs(&p,"status") == "pending" && safe_payment_url(&c.host, &url) { return ok(json!({"payment_url":url})); }
         if vs(&p,"status") != "created" || !url.is_empty() || vi(&p,"amount") != total {
             return err(409,"Pembayaran sedang ditinjau. Hubungi pengelola.");
         }
@@ -180,7 +193,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     // Do not follow any redirect carrying signed checkout headers; only signed HTTP 200 or a documented idempotent 409 is accepted below.
     let mut init = RequestInit::new();
     init.with_method(Method::Post).with_headers(headers).with_body(Some(s(&body))).with_redirect(RequestRedirect::Manual);
-    let mut response = match Fetch::Request(Request::new_with_init(API,&init)?).send().await {
+    let mut response = match Fetch::Request(Request::new_with_init(if c.live { "https://api.doku.com/checkout/v1/payment" } else { SANDBOX_API },&init)?).send().await {
         Ok(r) => r, Err(_) => { console_warn!("doku.checkout_stage=transport"); return err(502,"Status pengajuan DOKU belum diketahui; hubungi pengelola."); }
     };
     let status = response.status_code();
@@ -193,7 +206,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     }
     let data: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let response = &data["response"];
-    let (validated_url, url_mode) = checkout_payment_url(&response["payment"]);
+    let (validated_url, url_mode) = checkout_payment_url(&c.host, &response["payment"]);
     let url_ok = validated_url.is_some();
     let invoice_ok = response["order"]["invoice_number"].as_str() == Some(invoice.as_str());
     let amount_ok = amount(&response["order"]["amount"]) == Some(total);
@@ -234,7 +247,7 @@ pub async fn check_status(env: &Env, user: &User, order_id: &str) -> Result<Resp
     let claimed = exec(&d,"UPDATE payments SET last_status_check_at=? WHERE id=? AND status IN ('created','pending') AND COALESCE(last_status_check_at,'')=?",&[s(&now_iso()),s(&payment_id),s(&last)]).await?;
     if claimed != 1 { return err(409,"Status sedang diperiksa. Muat ulang riwayat."); }
     let target = format!("/orders/v1/status/{}",invoice);
-    let url = format!("https://api-sandbox.doku.com{}",target);
+    let url = format!("https://{}{}", if c.live { "api.doku.com" } else { "api-sandbox.doku.com" },target);
     let request_id=new_id();
     let ts=stamp();
     let headers=Headers::new();
@@ -320,6 +333,14 @@ async fn apply_verified_event(env: &Env, event_id: &str, event: &Value) -> Resul
 mod tests {
     use super::*;
     #[test]
+    fn live_rejects_cross_environment_links() {
+        assert!(!valid_live_host("sandbox.doku.com"));
+        assert!(!valid_live_host("pay.doku.com.attacker.test"));
+        assert!(!valid_live_host(""));
+        assert!(!safe_payment_url("pay.doku.com", "https://sandbox.doku.com/checkout-link-v2/test"));
+        assert!(checkout_payment_url("pay.doku.com", &json!({"token_id":"0123456789abcdef"})).0.is_none());
+    }
+    #[test]
     fn whole_rupiah_amounts_are_exact() {
         for value in [json!(149000), json!(149000.0), json!("149000"), json!("149000.00")] {
             assert_eq!(amount(&value), Some(149000));
@@ -331,24 +352,24 @@ mod tests {
     }
     #[test]
     fn payment_url_is_restricted() {
-        assert!(safe_payment_url("https://sandbox.doku.com/checkout-link-v2/token"));
-        assert!(!safe_payment_url("https://sandbox.doku.com.evil.test/checkout-link-v2/token"));
-        assert!(!safe_payment_url("https://sandbox.doku.com@evil.test/checkout-link-v2/token"));
+        assert!(safe_payment_url("sandbox.doku.com", "https://sandbox.doku.com/checkout-link-v2/token"));
+        assert!(!safe_payment_url("sandbox.doku.com", "https://sandbox.doku.com.evil.test/checkout-link-v2/token"));
+        assert!(!safe_payment_url("sandbox.doku.com", "https://sandbox.doku.com@evil.test/checkout-link-v2/token"));
     }
     #[test]
     fn signed_checkout_url_uses_only_sandbox_routes() {
         let token = ["abc123","def456","ghi789"].concat();
-        assert!(safe_payment_url("https://sandbox.doku.com/checkout/link/abc123"));
-        assert!(!safe_payment_url("https://sandbox.doku.com/checkout-link-v2/"));
-        assert!(!safe_payment_url("https://sandbox.doku.com/redirect?url=https://evil.test"));
-        assert!(!safe_payment_url("https://jokul.doku.com/checkout-link-v2/token"));
-        assert!(!safe_payment_url("http://sandbox.doku.com/checkout-link-v2/token"));
-        let (url, mode) = checkout_payment_url(&json!({"url":"https://unknown.test/not-used","token_id":token}));
+        assert!(safe_payment_url("sandbox.doku.com", "https://sandbox.doku.com/checkout/link/abc123"));
+        assert!(!safe_payment_url("sandbox.doku.com", "https://sandbox.doku.com/checkout-link-v2/"));
+        assert!(!safe_payment_url("sandbox.doku.com", "https://sandbox.doku.com/redirect?url=https://evil.test"));
+        assert!(!safe_payment_url("sandbox.doku.com", "https://jokul.doku.com/checkout-link-v2/token"));
+        assert!(!safe_payment_url("sandbox.doku.com", "http://sandbox.doku.com/checkout-link-v2/token"));
+        let (url, mode) = checkout_payment_url("sandbox.doku.com", &json!({"url":"https://unknown.test/not-used","token_id":token}));
         assert_eq!(mode,"canonical_token");
         assert_eq!(url.as_deref(),Some("https://sandbox.doku.com/checkout-link-v2/abc123def456ghi789"));
-        assert!(checkout_payment_url(&json!({"url":"https://evil.test","token_id":"../../evil.test"})).0.is_none());
-        assert!(checkout_payment_url(&json!({"url":"https://evil.test","checkout_url":"https://sandbox.doku.com/checkout-link-v2/token","token_id":token})).0.is_none());
-        assert_eq!(checkout_payment_url(&json!({"checkout_url":"https://sandbox.doku.com/checkout-link-v2/token"})).1,"provider_url");
+        assert!(checkout_payment_url("sandbox.doku.com", &json!({"url":"https://evil.test","token_id":"../../evil.test"})).0.is_none());
+        assert!(checkout_payment_url("sandbox.doku.com", &json!({"url":"https://evil.test","checkout_url":"https://sandbox.doku.com/checkout-link-v2/token","token_id":token})).0.is_none());
+        assert_eq!(checkout_payment_url("sandbox.doku.com", &json!({"checkout_url":"https://sandbox.doku.com/checkout-link-v2/token"})).1,"provider_url");
     }
     #[test]
     fn get_signature_is_bound_to_request_target() {
