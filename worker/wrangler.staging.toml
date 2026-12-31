@@ -19,6 +19,8 @@ run_worker_first = ["/api/*"]
 # Dedicated staging origin. Change only when the staging hostname changes.
 PUBLIC_ORIGIN = "https://ryneinvite-staging.ryneproject.workers.dev"
 RUNTIME_ORIGIN = "https://ryneinvite-staging.ryneproject.workers.dev"
+# Preview alias only; OAuth and payment callbacks retain the configured PUBLIC_ORIGIN.
+RENDER_PARENT_ORIGIN_ALIAS = "https://staging.ryneinvite.my.id"
 DOKU_ENV = "sandbox"
 DOKU_SANDBOX_ENABLED = "true"
 
