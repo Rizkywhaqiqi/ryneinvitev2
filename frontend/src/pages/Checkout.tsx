@@ -49,12 +49,12 @@ export default function Checkout() {
         ) : (
           <div className="mt-8 grid gap-4" data-testid="checkout-order-created">
             <p className="text-sm">Nomor invoice: <b data-testid="checkout-invoice">{order.invoice_number}</b> · Status: <b>Menunggu pembayaran</b></p>
-            <button className="btn-ember" disabled={busy} onClick={pay} data-testid="checkout-pay-btn">Bayar dengan DOKU</button>
+            <button className="btn-ember" disabled={busy} onClick={pay} data-testid="checkout-pay-btn">{busy ? "Menghubungkan ke DOKU…" : "Bayar dengan DOKU"}</button>
             <p className="text-sm text-stone">Sambil menunggu pembayaran, Anda dapat menyusun teks draf. Unggah media, tamu, dan publikasi aktif setelah pembayaran terverifikasi.</p>
             <Link to={`/dashboard/buat?entitlement=${encodeURIComponent(order.entitlement_id)}${template ? `&template=${encodeURIComponent(template)}` : ""}`} className="btn-ghost" data-testid="checkout-start-draft">Mulai susun draf</Link>
           </div>
         )}
-        {msg && <p className="mt-6 rounded-2xl bg-ember/10 p-4 text-sm text-ember" data-testid="checkout-message">{msg}</p>}
+        {msg && <div className="mt-6 rounded-2xl bg-ember/10 p-4 text-sm text-ember" role="alert" data-testid="checkout-message"><p>{msg}</p>{order && <Link className="mt-2 inline-block underline" to="/dashboard/riwayat">Kelola pesanan ini di riwayat pembayaran</Link>}</div>}
       </div>
     </div>
   );
