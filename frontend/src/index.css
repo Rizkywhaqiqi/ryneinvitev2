@@ -29,3 +29,13 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .phone { border-radius: 44px; padding: 10px; background: #16140f; box-shadow: 0 50px 90px -40px rgba(22,20,15,.7), inset 0 0 0 1px rgba(255,255,255,.08); }
 .phone iframe, .phone .screen { border-radius: 34px; }
 @media (prefers-reduced-motion: reduce) { .reveal { animation: none; } }
+
+
+:where(button,a,input,select,textarea):focus-visible { outline: 2px solid #9e4929; outline-offset: 3px; }
+@media (max-width: 640px) {
+  .field { font-size: 16px; }
+  .display { overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn, .chip, .field { transition: none; }
+}

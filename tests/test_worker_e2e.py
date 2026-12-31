@@ -35,6 +35,12 @@ check("customer forbidden from admin API", cust.req("GET", "/api/admin/overview"
 check("CSRF required on mutations", cust.c.post("/api/orders", json={"package_code": "essential"},headers={"cookie":"; ".join(f"{k}={v}" for k,v in cust.c.cookies.items())}).status_code == 403)
 check("wrong password rejected", S().auth("/api/auth/login", {"email": email, "password": "salah1234"}).status_code == 401)
 
+check("cross origin login rejected", cust.c.post("/api/auth/login",json={"email":email,"password":"Rahasia123"},headers={"Origin":"https://unrelated.example"}).status_code==403)
+check("profile rejects wrong password",cust.req("PUT","/api/auth/profile",json={"name":"Wrong mutation","current_password":"invalid-password","new_password":"valid-new-password"}).status_code==400)
+check("profile not partially saved",cust.req("GET","/api/auth/me").json()["user"]["name"]=="Pelanggan Uji")
+check("profile persists phone",cust.req("PUT","/api/auth/profile",json={"phone":"+62 812 1234 5678"}).status_code==200 and cust.req("GET","/api/auth/me").json()["user"]["phone"]=="+62 812 1234 5678")
+check("expired session can clear cookies",httpx.post(API+"/api/auth/logout",headers={"Cookie":"ri_session=invalid"}).status_code==200)
+
 cat = httpx.get(API + "/api/public/catalog").json()["items"]
 check("catalog has 9 published variations", len(cat) == 9, len(cat))
 # Music Library uses original shared files, not private invitation media.
@@ -54,6 +60,16 @@ ess_theme = next(c["slug"] for c in cat if c["collection"] == "essential")
 
 o = cust.req("POST", "/api/orders", json={"package_code": "essential"}).json()
 check("order uses server-side launch price", o.get("total") == 49000 and o.get("promo_applied"), o)
+key="checkout-"+rnd()+rnd()
+order_payload={"package_code":"essential","checkout_key":key}
+with cf.ThreadPoolExecutor(2) as ex:
+    same=list(ex.map(lambda _: cust.req("POST","/api/orders",json=order_payload).json(),range(2)))
+check("parallel checkout reuses invoice",bool(same[0].get("id")) and same[0].get("id")==same[1].get("id"),same)
+check("checkout replay rejects different package",cust.req("POST","/api/orders",json={**order_payload,"package_code":"alive"}).status_code==409)
+if same[0].get("id"):
+    check("cancel unsubmitted checkout",cust.req("POST",f"/api/orders/{same[0]['id']}/cancel").status_code==200)
+    check("cancel releases entitlement",not any(e["id"]==same[0]["entitlement_id"] for e in cust.req("GET","/api/me/entitlements").json()["items"]))
+
 self_ref = cust.req("GET", "/api/auth/me").json()["user"]["referral_code"]
 check("self-referral rejected", cust.req("POST", "/api/orders", json={"package_code": "alive", "referral_code": self_ref}).status_code == 400)
 pay = cust.req("POST", f"/api/orders/{o['id']}/pay")
@@ -175,6 +191,7 @@ ok = sum(1 for r in results if r[1]); print(f"\n{ok}/{len(results)} passed")
 report=pathlib.Path(os.environ.get("RYNE_TEST_REPORT","test_reports/worker_e2e.json")); report.parent.mkdir(parents=True,exist_ok=True)
 report.write_text(json.dumps([{"test": n, "passed": p, "info": str(i)} for n, p, i in results],indent=2))
 raise SystemExit(0 if ok == len(results) else 1)
+
 
 
 

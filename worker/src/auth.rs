@@ -198,8 +198,9 @@ pub async fn login(mut req: Request, ctx: Ctx) -> Result<Response> {
 }
 
 pub async fn logout(req: Request, ctx: Ctx) -> Result<Response> {
-    if cookie(&req, "ri_session").is_some() {
-        let _u = crate::guard!(require_user(&req, &ctx.env).await);
+    if let Some(u) = current_user(&req, &ctx.env).await? {
+        let sent = req.headers().get("x-csrf-token")?.unwrap_or_default();
+        if !constant_eq(sent.as_bytes(), u.csrf.as_bytes()) { return err(403, "Token keamanan tidak valid"); }
     }
     if let Some(tok) = cookie(&req, "ri_session") {
         exec(&db(&ctx.env)?, "UPDATE sessions SET revoked_at = ? WHERE id = ?", &[n(now_ms()), s(&sha256_hex(tok.as_bytes()))]).await?;
@@ -216,7 +217,8 @@ pub async fn me(req: Request, ctx: Ctx) -> Result<Response> {
         Some(u) => {
             let d = db(&ctx.env)?;
             let code = q_one(&d, "SELECT code FROM referral_codes WHERE user_id = ?", &[s(&u.id)]).await?.map(|r| vs(&r, "code"));
-            ok(json!({ "user": { "id": u.id, "email": u.email, "name": u.name, "role": u.role, "referral_code": code }, "csrf": u.csrf }))
+            let profile = q_one(&d,"SELECT phone, password_hash LIKE 'pbkdf2_sha256$%' AS has_password FROM users WHERE id=?",&[s(&u.id)]).await?.unwrap_or(Value::Null);
+            ok(json!({ "user": { "id": u.id, "email": u.email, "name": u.name, "role": u.role, "referral_code": code, "phone": profile["phone"], "has_password": vi(&profile,"has_password")==1 }, "csrf": u.csrf }))
         }
         None => ok(json!({ "user": null })),
     }
@@ -229,19 +231,32 @@ pub async fn update_profile(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = crate::guard!(require_user(&req, &ctx.env).await);
     let body = crate::guard!(bounded_json::<ProfileIn>(&mut req).await);
     let d = db(&ctx.env)?;
-    if let Some(name) = body.name.as_deref().map(str::trim).filter(|x| !x.is_empty() && x.len() <= 80) {
-        exec(&d, "UPDATE users SET name = ?, phone = ? WHERE id = ?", &[s(name), os(body.phone.as_deref()), s(&u.id)]).await?;
+    let mut changes = vec![];
+    if let Some(name) = body.name.as_deref() {
+        let name = name.trim();
+        if name.is_empty() || name.len() > 80 { return err(400, "Nama tidak valid"); }
+        changes.push(stmt(&d, "UPDATE users SET name=? WHERE id=?", &[s(name),s(&u.id)])?);
     }
-    if let (Some(cur), Some(newp)) = (body.current_password, body.new_password) {
-        if newp.len() < 8 || newp.len() > 128 || cur.len() > 128 { return err(400, "Kata sandi baru minimal 8 karakter"); }
-        let row = q_one(&d, "SELECT password_hash FROM users WHERE id = ?", &[s(&u.id)]).await?.unwrap_or(Value::Null);
-        if !verify_password(&cur, &vs(&row, "password_hash")).await? { return err(400, "Kata sandi saat ini salah"); }
-        d.batch(vec![
-            stmt(&d, "UPDATE users SET password_hash = ? WHERE id = ?", &[s(&hash_password(&newp).await?), s(&u.id)])?,
-            stmt(&d, "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND csrf <> ?", &[n(now_ms()), s(&u.id), s(&u.csrf)])?,
-        ]).await?;
-        audit(&ctx.env, Some(&u.id), "auth.password_changed", &u.id, json!({}), &client_ip(&req)).await;
+    if let Some(phone) = body.phone.as_deref() {
+        let phone = phone.trim();
+        if phone.len() > 32 || !phone.chars().all(|c| c.is_ascii_digit() || "+ -()".contains(c)) { return err(400,"Nomor telepon tidak valid"); }
+        changes.push(stmt(&d, "UPDATE users SET phone=? WHERE id=?", &[os(if phone.is_empty() { None } else { Some(phone) }),s(&u.id)])?);
     }
-    ok(json!({ "ok": true }))
+    let mut password_changed = false;
+    match (body.current_password, body.new_password) {
+        (Some(cur), Some(newp)) => {
+            if rate_limited(&ctx.env,&format!("password:{}",u.id)).await { return err(429,"Terlalu banyak percobaan"); }
+            if newp.len() < 8 || newp.len() > 128 || cur.len() > 128 { return err(400,"Kata sandi baru minimal 8 karakter"); }
+            let row = q_one(&d,"SELECT password_hash FROM users WHERE id=?",&[s(&u.id)]).await?.unwrap_or(Value::Null);
+            if !verify_password(&cur,&vs(&row,"password_hash")).await? { return err(400,"Kata sandi saat ini salah"); }
+            changes.push(stmt(&d,"UPDATE users SET password_hash=? WHERE id=?",&[s(&hash_password(&newp).await?),s(&u.id)])?);
+            changes.push(stmt(&d,"UPDATE sessions SET revoked_at=? WHERE user_id=? AND csrf<>?",&[n(now_ms()),s(&u.id),s(&u.csrf)])?);
+            password_changed = true;
+        }
+        (None,None) => {},
+        _ => return err(400,"Isi kedua kolom kata sandi untuk mengubahnya"),
+    }
+    if !changes.is_empty() { d.batch(changes).await?; }
+    if password_changed { audit(&ctx.env,Some(&u.id),"auth.password_changed",&u.id,json!({}),&client_ip(&req)).await; }
+    ok(json!({"ok":true}))
 }
-

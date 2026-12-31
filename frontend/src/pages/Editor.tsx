@@ -74,6 +74,12 @@ export default function Editor() {
       setMsg(ok); await load();
     } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
   };
+  useEffect(() => {
+    if (status === "Tersimpan") return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload",warn);
+    return () => window.removeEventListener("beforeunload",warn);
+  },[status]);
   const upload = async (file: File) => {
     if (d?.invitation?.entitlement_status !== "active") throw new Error("Unggah foto tersedia setelah pembayaran terverifikasi.");
     if (mediaLock.current) throw new Error("Tunggu unggahan sebelumnya selesai.");
@@ -115,7 +121,7 @@ export default function Editor() {
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           <button className="btn-primary py-2.5" disabled={busy} onClick={() => save()} data-testid="editor-save">Simpan</button>
-          <button className="btn-ember py-2.5" disabled={busy || inv.entitlement_status !== "active"} onClick={() => act("publish", "Undangan diterbitkan.")} data-testid="editor-publish">{inv.status === "published" ? "Perbarui terbitan" : "Terbitkan"}</button>
+          <button className="btn-ember py-2.5" disabled={busy || mediaBusy || inv.entitlement_status !== "active"} onClick={() => act("publish", "Undangan diterbitkan.")} data-testid="editor-publish">{inv.status === "published" ? "Perbarui terbitan" : "Terbitkan"}</button>
           {inv.status === "published" && <><button className="btn-ghost py-2.5" disabled={busy} onClick={() => act("unpublish", "Publikasi disembunyikan.")} data-testid="editor-unpublish">Sembunyikan</button><a className="btn-ghost py-2.5" href={`/u/${inv.slug}`} target="_blank" rel="noopener noreferrer" data-testid="editor-open-live">Buka</a></>}
         </div>
         {inv.entitlement_status !== "active" && <p className="mt-3 rounded-2xl bg-ember/10 p-3 text-sm text-ember" data-testid="editor-pending-note">Draf teks dapat disusun. Unggah media, tambah tamu, dan publikasi tersedia setelah pembayaran terverifikasi.</p>}
@@ -195,6 +201,7 @@ function ListEditor({ items, cfg, onChange, upload, testId }: { items: any[]; cf
     </div>
   );
 }
+
 
 
 
