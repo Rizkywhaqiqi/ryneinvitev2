@@ -31,7 +31,25 @@ fn safe_payment_url(raw: &str) -> bool {
         && u.username().is_empty() && u.password().is_none() && u.port().is_none()
         && u.path().starts_with("/checkout-link-v2/")).unwrap_or(false)
 }
-fn amount(v: &Value) -> Option<i64> { v.as_i64().or_else(|| v.as_str()?.parse().ok()) }
+// IDR orders contain whole rupiah. Some provider responses serialize whole values
+// with a decimal suffix (e.g. 149000.00). Never round fractional payments.
+fn whole_idr(raw: &str) -> Option<i64> {
+    let (integer, fraction) = raw.split_once('.').map(|(i,f)| (i,Some(f))).unwrap_or((raw,None));
+    if integer.is_empty() || !integer.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if let Some(f) = fraction {
+        if f.is_empty() || !f.bytes().all(|b| b == b'0') { return None; }
+    }
+    integer.parse::<i64>().ok()
+}
+fn amount(v: &Value) -> Option<i64> {
+    match v {
+        Value::Number(n) => whole_idr(&n.to_string()),
+        Value::String(s) => whole_idr(s),
+        _ => None,
+    }
+}
 fn stamp() -> String {
     let s = now_iso(); format!("{}Z", &s[..19])
 }
@@ -95,8 +113,13 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     let data: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let response = &data["response"];
     let url = response["payment"]["url"].as_str().unwrap_or("");
-    if !safe_payment_url(url) || response["order"]["invoice_number"].as_str() != Some(invoice.as_str()) || amount(&response["order"]["amount"]) != Some(total) {
-        console_warn!("doku.checkout_stage=checkout_fields");
+    let url_ok = safe_payment_url(url);
+    let invoice_ok = response["order"]["invoice_number"].as_str() == Some(invoice.as_str());
+    let amount_ok = amount(&response["order"]["amount"]) == Some(total);
+    let currency_ok = response["order"].get("currency").map(|v| v.as_str() == Some("IDR")).unwrap_or(true);
+    if !url_ok || !invoice_ok || !amount_ok || !currency_ok {
+        // Diagnostic flags only: never log invoice, tokens, provider body or credentials.
+        console_warn!("doku.checkout_stage=checkout_fields url_ok={} invoice_ok={} amount_ok={} currency_ok={} amount_is_number={} amount_is_string={}", url_ok, invoice_ok, amount_ok, currency_ok, response["order"]["amount"].is_number(), response["order"]["amount"].is_string());
         return err(502,"Rincian pembayaran DOKU tidak sesuai. Hubungi pengelola.");
     }
     // A concurrent SUCCESS event must never be overwritten by pending.
@@ -136,6 +159,16 @@ pub async fn notification(mut req: Request, ctx: Ctx) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn whole_rupiah_amounts_are_exact() {
+        for value in [json!(149000), json!(149000.0), json!("149000"), json!("149000.00")] {
+            assert_eq!(amount(&value), Some(149000));
+        }
+        for value in [json!(149000.5), json!("149000.01"), json!("149000.0001"), json!("-149000"), json!("149000."), json!("9223372036854775808"), json!(null), json!(true)] {
+            assert_eq!(amount(&value), None);
+        }
+        assert_ne!(amount(&json!("148999.00")), Some(149000));
+    }
     #[test]
     fn payment_url_is_restricted() {
         assert!(safe_payment_url("https://sandbox.doku.com/checkout-link-v2/token"));
