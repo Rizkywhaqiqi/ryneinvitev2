@@ -63,8 +63,10 @@ pub async fn resolve(mut req: Request, ctx: Ctx) -> Result<Response> {
     let changed=exec(&db(&ctx.env)?, "UPDATE support_requests SET reply=?,resolved_at=?,resolved_by=?,extension_days=? WHERE id=? AND resolved_at IS NULL AND (?=0 OR invitation_id IS NOT NULL)",
         &[s(reply),s(&now_iso()),s(&u.id),n(r.extension_days),s(&id),n(r.extension_days)]).await;
     match changed {
-        Ok(1) => {},
-        Ok(_) => return err(409,"Pengajuan sudah ditutup atau tidak sesuai"),
+        // D1 includes support_extend's write to invitations in its row count.
+        // The id and resolved_at predicate can match at most one open ticket.
+        Ok(0) => return err(409,"Pengajuan sudah ditutup atau tidak sesuai"),
+        Ok(_) => {},
         Err(e) if e.to_string().contains("invalid_extension") => return err(409,"Undangan tidak dapat diperpanjang. Periksa status dan hak akses."),
         Err(e) => return Err(e),
     }
