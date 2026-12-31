@@ -77,4 +77,40 @@ class MigrationTests(unittest.TestCase):
         c.execute("UPDATE payments SET status='success'")
         self.assertEqual(c.execute("SELECT used FROM promotions").fetchone()[0],0)
 
+    def test_recovery_finalization_requires_verified_matching_event(self):
+        c=self.setup_pay(); paid_fixture(c)
+        c.executescript((MIGRATIONS/"0006_payment_recovery.sql").read_text())
+        c.execute("UPDATE payments SET checkout_request_json=? WHERE id='op'", ('{"order":{"amount":49000}}',))
+        self.assertIsNotNone(c.execute("SELECT checkout_request_json FROM payments").fetchone()[0])
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"payment_verified_event_required"):
+            c.execute("UPDATE payments SET status='success' WHERE id='op'")
+        c.execute("INSERT INTO payment_events(id,event_key,order_id,signature_valid,payload,outcome,created_at) VALUES('bad','bad','o',0,?,'success','now')", ('{"status":"SUCCESS","amount":49000,"original_request_id":"oreq"}',))
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"payment_verified_event_required"):
+            c.execute("UPDATE payments SET status='success' WHERE id='op'")
+        c.execute("INSERT INTO payment_events(id,event_key,order_id,signature_valid,payload,outcome,created_at) VALUES('wrong','wrong','o',1,?,'success','now')", ('{"status":"SUCCESS","amount":1,"original_request_id":"oreq"}',))
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"payment_verified_event_required"):
+            c.execute("UPDATE payments SET status='success' WHERE id='op'")
+        c.execute("INSERT INTO payment_events(id,event_key,order_id,signature_valid,payload,outcome,created_at) VALUES('good','good','o',1,?,'success','now')", ('{"status":"SUCCESS","amount":49000,"original_request_id":"oreq"}',))
+        c.execute("UPDATE payments SET status='success' WHERE id='op'")
+        c.execute("UPDATE payments SET status='success' WHERE id='op'")
+        self.assertEqual(c.execute("SELECT status FROM orders").fetchone()[0],"paid")
+        self.assertEqual(c.execute("SELECT status FROM invitation_entitlements").fetchone()[0],"active")
+        self.assertEqual(c.execute("SELECT used FROM promotions").fetchone()[0],1)
+
+    def test_expiry_requires_verified_final_event_and_local_deadline(self):
+        c=self.setup_pay(); paid_fixture(c)
+        c.executescript((MIGRATIONS/"0006_payment_recovery.sql").read_text())
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"payment_verified_event_required"):
+            c.execute("UPDATE payments SET status='expired'")
+        c.execute("INSERT INTO payment_events(id,event_key,order_id,signature_valid,payload,outcome,created_at) VALUES('exp','exp','o',1,?,'expired','now')", ('{"status":"EXPIRED","amount":49000,"original_request_id":"oreq"}',))
+        c.execute("UPDATE orders SET expires_at=9999999999999")
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"payment_expiry_mismatch"):
+            c.execute("UPDATE payments SET status='expired'")
+        c.execute("UPDATE orders SET expires_at=100")
+        c.execute("UPDATE payments SET status='expired'")
+        self.assertEqual(c.execute("SELECT status FROM orders").fetchone()[0],"expired")
+        self.assertEqual(c.execute("SELECT status FROM promotion_reservations").fetchone()[0],"released")
+        self.assertEqual(c.execute("SELECT status FROM invitation_entitlements").fetchone()[0],"revoked")
+        self.assertEqual(c.execute("SELECT used FROM promotions").fetchone()[0],0)
+
 if __name__ == "__main__": unittest.main(verbosity=2)
