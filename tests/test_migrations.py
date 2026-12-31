@@ -24,6 +24,28 @@ def paid_fixture(c, oid="o", promo=True):
     c.execute("INSERT INTO payments(id,order_id,request_id,amount,status,created_at,updated_at) VALUES (?,?,?,?,'created','now','now')",(oid+"p",oid,oid+"req",49000 if promo else 79000))
 
 class MigrationTests(unittest.TestCase):
+    def test_support_renewal_requires_expiry_and_admin(self):
+        c=sqlite3.connect(":memory:")
+        for path in sorted(MIGRATIONS.glob("*.sql")):
+            c.executescript(path.read_text())
+        user(c,"owner")
+        user(c,"staff","superadmin")
+        c.execute("INSERT INTO templates(id,slug,name,created_at) VALUES('t','t','Test','now')")
+        c.execute("INSERT INTO template_versions(id,template_id,version,manifest_json,assets_json,files_json,total_bytes,zip_key,uploaded_by,created_at) VALUES('v','t','1','{}','{}','{}',1,'k','staff','now')")
+        c.execute("INSERT INTO themes(id,slug,template_id,template_version_id,name,category_code,collection,created_at,updated_at) VALUES('th','th','t','v','Demo','wedding','essential','now','now')")
+        c.execute("INSERT INTO invitations(id,owner_id,slug,title,category_code,theme_id,status,active_until,created_at,updated_at) VALUES('i','owner','i','Demo','wedding','th','published',1,'now','now')")
+        c.execute("INSERT INTO invitation_entitlements(id,user_id,invitation_id,package_code,status,source,granted_by,created_at) VALUES('e','owner','i','essential','active','complimentary','staff','now')")
+        c.execute("INSERT INTO support_requests(id,user_id,invitation_id,message,created_at) VALUES('r','owner','i','Test','now')")
+        resolve="UPDATE support_requests SET extension_days=7,resolved_at='now',resolved_by=? WHERE id='r' AND resolved_at IS NULL"
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"invalid_extension"):
+            c.execute(resolve,("owner",))
+        self.assertEqual(c.execute(resolve,("staff",)).rowcount,1)
+        self.assertEqual(c.execute(resolve,("staff",)).rowcount,0)
+        self.assertEqual(c.execute("SELECT status,published_revision,active_until>unixepoch()*1000 FROM invitations").fetchone(),("unpublished",1,1))
+        c.execute("INSERT INTO support_requests(id,user_id,invitation_id,message,created_at) VALUES('r2','owner','i','Test','now')")
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"invalid_extension"):
+            c.execute(resolve.replace("'r'","'r2'"),("staff",))
+
     def test_admin_reverification_and_identity_uniqueness(self):
         c=db(); user(c,"legacy","superadmin"); user(c,"buyer")
         c.execute("INSERT INTO sessions(id,user_id,csrf,expires_at,created_at) VALUES ('s','legacy','token',1000,'now')")

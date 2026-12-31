@@ -29,19 +29,72 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/katalog" element={S(<Catalog />)} />
           <Route path="/template/:slug" element={S(<TemplateDetail />)} />
           <Route path="/harga" element={S(<Pricing />)} />
-          <Route path="/checkout" element={S(<RequireAuth><Checkout /></RequireAuth>)} />
+          <Route
+            path="/checkout"
+            element={S(
+              <RequireAuth>
+                <Checkout />
+              </RequireAuth>,
+            )}
+          />
           <Route path="/masuk" element={S(<Auth mode="login" />)} />
           <Route path="/daftar" element={S(<Auth mode="register" />)} />
-          {["faq", "kontak", "syarat", "privasi", "referral"].map((p) => <Route key={p} path={`/${p}`} element={S(<Info page={p} />)} />)}
-          <Route path="/dashboard/*" element={S(<RequireAuth><Dashboard /></RequireAuth>)} />
-          <Route path="/editor/:id" element={<RequireAuth><Editor /></RequireAuth>} />
-          <Route path="/tamu/:id" element={S(<RequireAuth><Guests /></RequireAuth>)} />
+          {["tentang", "faq", "kontak", "syarat", "privasi", "referral"].map(
+            (p) => (
+              <Route key={p} path={`/${p}`} element={S(<Info page={p} />)} />
+            ),
+          )}
+          <Route
+            path="/dashboard/*"
+            element={S(
+              <RequireAuth>
+                <Dashboard />
+              </RequireAuth>,
+            )}
+          />
+          <Route
+            path="/editor/:id"
+            element={
+              <RequireAuth>
+                <Editor />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/tamu/:id"
+            element={S(
+              <RequireAuth>
+                <Guests />
+              </RequireAuth>,
+            )}
+          />
           <Route path="/u/:slug" element={<PublicInvitation />} />
-          <Route path="/admin/studio/:id" element={<RequireAuth admin><Studio /></RequireAuth>} />
-          <Route path="/admin/*" element={S(<RequireAuth admin><Admin /></RequireAuth>)} />
-          <Route path="*" element={S(<div className="p-24 text-center"><h1 className="display text-6xl">Halaman tidak ditemukan</h1></div>)} />
+          <Route
+            path="/admin/studio/:id"
+            element={
+              <RequireAuth admin>
+                <Studio />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin/*"
+            element={S(
+              <RequireAuth admin>
+                <Admin />
+              </RequireAuth>,
+            )}
+          />
+          <Route
+            path="*"
+            element={S(
+              <div className="p-24 text-center">
+                <h1 className="display text-6xl">Halaman tidak ditemukan</h1>
+              </div>,
+            )}
+          />
         </Routes>
       </BrowserRouter>
     </AppProvider>
-  </React.StrictMode>
+  </React.StrictMode>,
 );

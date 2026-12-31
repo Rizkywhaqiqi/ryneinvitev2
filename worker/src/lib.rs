@@ -10,6 +10,7 @@ mod music;
 mod orders;
 mod oauth;
 mod runtime;
+mod support;
 mod util;
 
 use worker::*;
@@ -77,6 +78,14 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get_async("/api/render/draft/:id", runtime::render_draft)
         .get_async("/api/render/inv/:slug", runtime::render_invitation)
         .get_async("/api/me/entitlements", invitations::entitlements)
+        .get_async("/api/me/referrals", orders::referrals)
+        .get_async("/api/me/support", support::mine)
+        .post_async("/api/me/support", support::create)
+        .get_async("/api/admin/support", support::inbox)
+        .put_async("/api/admin/support/:id", support::resolve)
+        .get_async("/api/admin/emails", admin::email_queue)
+        .put_async("/api/invitations/:id/wishes/:wid", invitations::moderate)
+        .post_async("/api/invitations/:id/checkin", invitations::checkin)
         .get_async("/api/me/orders", orders::list)
         .post_async("/api/orders", orders::create)
         .post_async("/api/orders/:id/pay", orders::pay)

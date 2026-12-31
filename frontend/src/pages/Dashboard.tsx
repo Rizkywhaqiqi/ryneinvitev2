@@ -1,10 +1,42 @@
+import Support from "../components/Support";
 import { useEffect, useState } from "react";
-import { Link, NavLink, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
-import { api, apiUrl, CATEGORY_LABEL, dateID, PACKAGE_RANK, rupiah } from "../lib/api";
+import {
+  Link,
+  NavLink,
+  Route,
+  Routes,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
+import {
+  api,
+  apiUrl,
+  CATEGORY_LABEL,
+  dateID,
+  PACKAGE_RANK,
+  rupiah,
+} from "../lib/api";
 import { useApp } from "../lib/app";
 
-const tabs = [["", "Undangan Saya"], ["buat", "Buat Undangan"], ["referral", "Referral"], ["riwayat", "Riwayat Pembelian"], ["akun", "Pengaturan Akun"], ["bantuan", "Bantuan"]];
-const STATUS: Record<string, string> = { draft: "Draf", published: "Terbit", unpublished: "Disembunyikan", expired: "Kedaluwarsa", pending: "Menunggu pembayaran", active: "Aktif", paid: "Lunas", cancelled: "Dibatalkan", refunded: "Dikembalikan" };
+const tabs = [
+  ["", "Undangan Saya"],
+  ["buat", "Buat Undangan"],
+  ["referral", "Referral"],
+  ["riwayat", "Riwayat Pembelian"],
+  ["akun", "Pengaturan Akun"],
+  ["bantuan", "Bantuan"],
+];
+const STATUS: Record<string, string> = {
+  draft: "Draf",
+  published: "Terbit",
+  unpublished: "Disembunyikan",
+  expired: "Kedaluwarsa",
+  pending: "Menunggu pembayaran",
+  active: "Aktif",
+  paid: "Lunas",
+  cancelled: "Dibatalkan",
+  refunded: "Dikembalikan",
+};
 
 export default function Dashboard() {
   const { user, logout } = useApp();
@@ -13,9 +45,60 @@ export default function Dashboard() {
   const [loggingOut, setLoggingOut] = useState(false);
   return (
     <div className="mx-auto max-w-6xl px-6 pt-12">
-      <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Dasbor</p><h1 className="display mt-2 break-words text-4xl sm:text-6xl">Halo, {user?.name}</h1></div><button className="btn-ghost" disabled={loggingOut} onClick={async () => { setLoggingOut(true); setLogoutError(""); try { await logout(); nav("/"); } catch(e: any) { setLogoutError(e.message); } finally { setLoggingOut(false); } }} data-testid="logout-btn">Keluar</button></div>
-      {logoutError && <p role="alert" className="mt-3 text-sm text-ember">{logoutError}</p>}
-      <nav aria-label="Navigasi dasbor" className="mt-8 flex flex-wrap gap-2 pb-2">{tabs.map(([to, l]) => <NavLink key={to} end to={`/dashboard${to ? "/" + to : ""}`} data-testid={`dash-tab-${to || "undangan"}`} className={({ isActive }) => `chip whitespace-nowrap ${isActive ? "chip-on" : "bg-white/50 hover:bg-white"}`}>{l}</NavLink>)}</nav>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Dasbor</p>
+          <h1 className="display mt-2 break-words text-4xl sm:text-6xl">
+            Halo, {user?.name}
+          </h1>
+        </div>
+        <button
+          className="btn-ghost"
+          disabled={loggingOut}
+          onClick={async () => {
+            setLoggingOut(true);
+            setLogoutError("");
+            try {
+              await logout();
+              nav("/");
+            } catch (e: any) {
+              setLogoutError(e.message);
+            } finally {
+              setLoggingOut(false);
+            }
+          }}
+          data-testid="logout-btn"
+        >
+          Keluar
+        </button>
+      </div>
+      {logoutError && (
+        <p role="alert" className="mt-3 text-sm text-ember">
+          {logoutError}
+        </p>
+      )}
+      <nav
+        aria-label="Navigasi dasbor"
+        className="mt-8 flex flex-wrap gap-2 pb-2"
+      >
+        {tabs.map(([to, l]) => (
+          <NavLink
+            ref={(el) => {
+              if (el?.getAttribute("aria-current"))
+                el.scrollIntoView({ inline: "nearest", block: "nearest" });
+            }}
+            key={to}
+            end
+            to={`/dashboard${to ? "/" + to : ""}`}
+            data-testid={`dash-tab-${to || "undangan"}`}
+            className={({ isActive }) =>
+              `chip whitespace-nowrap ${isActive ? "chip-on" : "bg-white/50 hover:bg-white"}`
+            }
+          >
+            {l}
+          </NavLink>
+        ))}
+      </nav>
       <div className="mt-8">
         <Routes>
           <Route index element={<MyInvitations />} />
@@ -23,7 +106,7 @@ export default function Dashboard() {
           <Route path="referral" element={<Referral />} />
           <Route path="riwayat" element={<Orders />} />
           <Route path="akun" element={<Account />} />
-          <Route path="bantuan" element={<div className="glass p-8"><p>Butuh bantuan? Lihat <Link className="underline" to="/faq">FAQ</Link> atau <Link className="underline" to="/kontak">hubungi dukungan</Link>.</p></div>} />
+          <Route path="bantuan" element={<Support />} />
         </Routes>
       </div>
     </div>
@@ -31,36 +114,201 @@ export default function Dashboard() {
 }
 
 function MyInvitations() {
+  const { config } = useApp();
+  const [busy, setBusy] = useState("");
+  const remove = async (i: any) => {
+    if (
+      window.prompt(
+        "Undangan dan media akan dihapus. Hak pembelian tidak kembali. Untuk melanjutkan, ketik " +
+          i.slug,
+      ) !== i.slug
+    )
+      return;
+    setBusy(i.id);
+    try {
+      await api("/api/invitations/" + i.id, { method: "DELETE" });
+      load();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  };
   const [items, setItems] = useState<any[] | null>(null);
   const [error, setError] = useState("");
-  const load = () => { setError(""); api("/api/invitations").then((r) => setItems(r.items)).catch(e => setError(e.message)); };
+  const load = () => {
+    setError("");
+    api("/api/invitations")
+      .then((r) => setItems(r.items))
+      .catch((e) => setError(e.message));
+  };
   useEffect(load, []);
-  if (error) return <div className="glass p-6"><p role="alert">{error}</p><button className="btn-ghost mt-4" onClick={load}>Coba lagi</button></div>;
+  if (error)
+    return (
+      <div className="glass p-6">
+        <p role="alert">{error}</p>
+        <button className="btn-ghost mt-4" onClick={load}>
+          Coba lagi
+        </button>
+      </div>
+    );
   if (!items) return <p className="text-stone">Memuat…</p>;
-  if (!items.length) return <div className="glass p-10 text-center" data-testid="no-invitations"><p className="font-display text-3xl">Belum ada undangan</p><p className="mt-2 text-stone">Pilih template dan paket untuk memulai.</p><div className="mt-6 flex flex-wrap justify-center gap-2"><Link to="/katalog" className="btn-primary">Pilih Template</Link><Link to="/dashboard/buat" className="btn-ghost">Gunakan hak undangan</Link></div></div>;
+  if (!items.length)
+    return (
+      <div className="glass p-10 text-center" data-testid="no-invitations">
+        <p className="font-display text-3xl">Belum ada undangan</p>
+        <p className="mt-2 text-stone">
+          Pilih template dan paket untuk memulai.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Link to="/katalog" className="btn-primary">
+            Pilih Template
+          </Link>
+          <Link to="/dashboard/buat" className="btn-ghost">
+            Gunakan hak undangan
+          </Link>
+        </div>
+      </div>
+    );
   return (
-    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-      {items.map((i) => {
-        const url = `${location.origin}/u/${i.slug}`;
-        return (
-          <article key={i.id} className="glass flex min-w-0 gap-5 p-5" data-testid={`invitation-card-${i.id}`}>
-            <img src={apiUrl(i.thumbnail_url)} alt="" className="h-32 w-20 shrink-0 sm:h-40 sm:w-28 rounded-2xl object-cover" />
-            <div className="min-w-0 flex-1">
-              <p className="eyebrow">{CATEGORY_LABEL[i.category_code]} · {i.package_code}</p>
-              <h3 className="mt-1 truncate font-display text-2xl">{i.title}</h3>
-              <p className="mt-1 text-sm"><span className={`rounded-full px-2 py-0.5 text-xs ${i.status === "published" ? "bg-pine text-white" : "bg-mist"}`} data-testid={`invitation-status-${i.id}`}>{i.entitlement_status === "revoked" ? "Hak dibatalkan" : STATUS[i.status]}</span>{i.entitlement_status === "pending" && <span className="ml-2 text-xs text-ember">Menunggu pembayaran</span>}</p>
-              <p className="mt-1 text-xs text-stone">Aktif hingga: {i.active_until ? dateID(i.active_until) : "Dimulai saat terbit"} · {i.guest_count} tamu</p>
-              <div className="mt-3 flex flex-wrap gap-1.5 text-sm">
-                {i.entitlement_status !== "revoked" && <Link to={`/editor/${i.id}`} className="chip bg-white/60" data-testid={`invitation-edit-${i.id}`}>Edit & pratinjau</Link>}
-                
-                {i.entitlement_status === "active" ? <Link to={`/tamu/${i.id}`} className="chip bg-white/60" data-testid={`invitation-guests-${i.id}`}>Kelola tamu</Link> : <Link to="/dashboard/riwayat" className="chip bg-white/60">Status pembayaran</Link>}
-                {i.status === "published" && <a className="chip bg-white/60" href={`https://wa.me/?text=${encodeURIComponent(url)}`} target="_blank" rel="noopener noreferrer" data-testid={`invitation-share-${i.id}`}>Bagikan</a>}
+    <>
+      <div className="stats">
+        {[
+          ["Undangan", items.length],
+          ["Tamu terdaftar", "guest_count"],
+          ["Konfirmasi hadir", "attending"],
+          ["Check-in", "checkin_count"],
+        ].map(([label, key]) => (
+          <div key={label}>
+            {label}
+            <strong>
+              {typeof key === "number"
+                ? key
+                : items.reduce((n, i) => n + Number(i[key] || 0), 0)}
+            </strong>
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        {items.map((i) => {
+          const expired =
+            i.active_until && Number(i.active_until) <= Date.now();
+          const live =
+            !expired &&
+            i.status === "published" &&
+            i.entitlement_status === "active";
+          const url = `${location.origin}/u/${i.slug}`;
+          return (
+            <article
+              key={i.id}
+              className="glass grid grid-cols-[auto_1fr] min-w-0 gap-4 p-4 sm:p-6"
+              data-testid={`invitation-card-${i.id}`}
+            >
+              <img
+                src={apiUrl(i.thumbnail_url)}
+                alt=""
+                className="h-32 w-20 shrink-0 sm:h-40 sm:w-28 rounded-2xl object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="eyebrow">
+                  {config?.categories.find((c) => c.code === i.category_code)
+                    ?.name ||
+                    CATEGORY_LABEL[i.category_code] ||
+                    i.category_code}{" "}
+                  · {i.package_code}
+                </p>
+                <h3 className="mt-1 truncate font-display text-2xl">
+                  {i.title}
+                </h3>
+                <p className="mt-1 text-sm">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${live ? "bg-pine text-white" : "bg-mist"}`}
+                    data-testid={`invitation-status-${i.id}`}
+                  >
+                    {i.entitlement_status === "revoked"
+                      ? "Hak dibatalkan"
+                      : expired
+                        ? "Kedaluwarsa"
+                        : STATUS[i.status]}
+                  </span>
+                  {i.entitlement_status === "pending" && (
+                    <span className="ml-2 text-xs text-ember">
+                      Menunggu pembayaran
+                    </span>
+                  )}
+                </p>
+                <p className="mt-1 text-xs text-stone">
+                  {i.theme_name} ·{" "}
+                  {i.active_until
+                    ? "Berlaku hingga " + dateID(i.active_until)
+                    : "Masa aktif dimulai saat terbit"}
+                </p>
+                <p className="mt-3 text-sm">
+                  {i.guest_count} tamu · {i.attending} hadir · {i.wish_count}{" "}
+                  ucapan
+                </p>
               </div>
-            </div>
-          </article>
-        );
-      })}
-    </div>
+              <div className="col-span-2 flex flex-wrap gap-2 items-center border-t pt-4 text-sm">
+                {i.entitlement_status !== "revoked" && (
+                  <Link
+                    to={`/editor/${i.id}`}
+                    className="chip chip-on"
+                    data-testid={`invitation-edit-${i.id}`}
+                  >
+                    Edit & pratinjau
+                  </Link>
+                )}
+
+                {i.entitlement_status === "active" ? (
+                  <Link
+                    to={`/tamu/${i.id}`}
+                    className="chip bg-white/60"
+                    data-testid={`invitation-guests-${i.id}`}
+                  >
+                    Kelola tamu
+                  </Link>
+                ) : (
+                  <Link to="/dashboard/riwayat" className="chip bg-white/60">
+                    Status pembayaran
+                  </Link>
+                )}
+                {expired && i.entitlement_status === "active" && (
+                  <Link
+                    to={"/dashboard/bantuan?perpanjang=" + i.id}
+                    className="chip"
+                  >
+                    Ajukan perpanjangan
+                  </Link>
+                )}
+                {live && (
+                  <a
+                    className="chip bg-white/60"
+                    href={`https://wa.me/?text=${encodeURIComponent(url)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid={`invitation-share-${i.id}`}
+                  >
+                    Bagikan
+                  </a>
+                )}
+                <details className="w-full">
+                  <summary className="cursor-pointer text-xs text-stone py-2">
+                    Opsi lainnya
+                  </summary>
+                  <button
+                    className="text-ember py-2 underline"
+                    disabled={!!busy}
+                    onClick={() => remove(i)}
+                  >
+                    Hapus undangan permanen
+                  </button>
+                </details>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -75,31 +323,186 @@ function Create() {
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api("/api/me/entitlements").then((r) => { const free = r.items.filter((e: any) => !e.invitation_id); setEnts(free); if (free[0]) setEnt(free.find((e: any) => e.id === sp.get("entitlement"))?.id || free[0].id); }).catch(e => setErr(e.message)).finally(() => setLoading(false)); }, []);
+  useEffect(() => {
+    api("/api/me/entitlements")
+      .then((r) => {
+        const free = r.items.filter((e: any) => !e.invitation_id);
+        setEnts(free);
+        if (free[0])
+          setEnt(
+            free.find((e: any) => e.id === sp.get("entitlement"))?.id ||
+              free[0].id,
+          );
+      })
+      .catch((e) => setErr(e.message))
+      .finally(() => setLoading(false));
+  }, []);
   const sel = ents.find((e) => e.id === ent);
-  const allowed = catalog.filter((c) => sel && c.collection_rank <= (sel.rank || PACKAGE_RANK[sel.package_code]));
-  const create = async () => { if (busy) return; setBusy(true); setErr(""); try { const r = await api("/api/invitations", { body: { entitlement_id: ent, theme_slug: theme, title } }); nav(`/editor/${r.id}`); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
-  if (loading) return <p role="status" className="text-stone">Memuat hak undangan…</p>;
-  if (err && !ents.length) return <div className="glass p-6" role="alert">{err} <button className="btn-ghost" onClick={() => location.reload()}>Coba lagi</button></div>;
-  if (!ents.length) return <div className="glass p-10" data-testid="no-entitlements"><p className="font-display text-3xl">Belum ada hak undangan yang tersedia</p><p className="mt-2 text-stone">Setiap pembelian paket memberikan satu hak undangan.</p><Link className="btn-primary mt-6" to="/harga">Pilih Paket</Link></div>;
+  const allowed = catalog.filter(
+    (c) =>
+      sel && c.collection_rank <= (sel.rank || PACKAGE_RANK[sel.package_code]),
+  );
+  const create = async () => {
+    if (busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await api("/api/invitations", {
+        body: { entitlement_id: ent, theme_slug: theme, title },
+      });
+      nav(`/editor/${r.id}`);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (loading)
+    return (
+      <p role="status" className="text-stone">
+        Memuat hak undangan…
+      </p>
+    );
+  if (err && !ents.length)
+    return (
+      <div className="glass p-6" role="alert">
+        {err}{" "}
+        <button className="btn-ghost" onClick={() => location.reload()}>
+          Coba lagi
+        </button>
+      </div>
+    );
+  if (!ents.length)
+    return (
+      <div className="glass p-10" data-testid="no-entitlements">
+        <p className="font-display text-3xl">
+          Belum ada hak undangan yang tersedia
+        </p>
+        <p className="mt-2 text-stone">
+          Setiap pembelian paket memberikan satu hak undangan.
+        </p>
+        <Link className="btn-primary mt-6" to="/harga">
+          Pilih Paket
+        </Link>
+      </div>
+    );
   return (
     <div className="glass grid gap-6 p-8">
-      <label><span className="label">Hak undangan</span><select className="field" value={ent} onChange={(e) => setEnt(e.target.value)} data-testid="create-entitlement">{ents.map((e) => <option key={e.id} value={e.id}>{e.package_name} · {STATUS[e.status]} · {dateID(e.created_at)}</option>)}</select></label>
-      <label><span className="label">Judul undangan</span><input className="field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contoh: Pernikahan Raka & Sekar" data-testid="create-title" /></label>
-      <div><span className="label">Template (sesuai paket)</span><div className="grid grid-cols-3 gap-3 md:grid-cols-6">{allowed.map((c) => <button key={c.slug} onClick={() => setTheme(c.slug)} data-testid={`create-theme-${c.slug}`} className={`rounded-2xl p-1 text-left ${theme === c.slug ? "ring-2 ring-ember" : ""}`}><img src={apiUrl(c.thumbnail_url)} alt="" className="aspect-[3/4] w-full rounded-xl object-cover" /><p className="mt-1 text-xs">{c.name}</p></button>)}</div></div>
-      {err && <p className="text-sm text-ember" data-testid="create-error">{err}</p>}
-      <button className="btn-primary justify-self-start" disabled={busy || !ent || !allowed.some((c) => c.slug === theme)} onClick={create} data-testid="create-submit">Buat & Mulai Personalisasi</button>
+      <label>
+        <span className="label">Hak undangan</span>
+        <select
+          className="field"
+          value={ent}
+          onChange={(e) => setEnt(e.target.value)}
+          data-testid="create-entitlement"
+        >
+          {ents.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.package_name} · {STATUS[e.status]} · {dateID(e.created_at)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span className="label">Judul undangan</span>
+        <input
+          className="field"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Contoh: Pernikahan Raka & Sekar"
+          data-testid="create-title"
+        />
+      </label>
+      <div>
+        <span className="label">Template (sesuai paket)</span>
+        <div className="grid grid-cols-3 gap-3 md:grid-cols-6">
+          {allowed.map((c) => (
+            <button
+              key={c.slug}
+              onClick={() => setTheme(c.slug)}
+              data-testid={`create-theme-${c.slug}`}
+              className={`rounded-2xl p-1 text-left ${theme === c.slug ? "ring-2 ring-ember" : ""}`}
+            >
+              <img
+                src={apiUrl(c.thumbnail_url)}
+                alt=""
+                className="aspect-[3/4] w-full rounded-xl object-cover"
+              />
+              <p className="mt-1 text-xs">{c.name}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+      {err && (
+        <p className="text-sm text-ember" data-testid="create-error">
+          {err}
+        </p>
+      )}
+      <button
+        className="btn-primary justify-self-start"
+        disabled={busy || !ent || !allowed.some((c) => c.slug === theme)}
+        onClick={create}
+        data-testid="create-submit"
+      >
+        Buat & Mulai Personalisasi
+      </button>
     </div>
   );
 }
 
 function Referral() {
   const { user } = useApp();
+  const [stats, setStats] = useState<any>();
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    api("/api/me/referrals")
+      .then((r) => setStats(r.stats))
+      .catch(() => setStats(null));
+  }, []);
+  if (!user?.referral_code)
+    return <p>Kode referral belum tersedia untuk akun ini.</p>;
   const link = `${location.origin}/daftar?ref=${user?.referral_code}`;
   return (
     <div className="grid gap-5 md:grid-cols-2">
-      <div className="glass p-8"><p className="eyebrow">Kode referral Anda</p><p className="mt-3 font-display text-5xl" data-testid="referral-code">{user?.referral_code}</p><p className="mt-6 break-all text-sm text-stone" data-testid="referral-link">{link}</p><button className="btn-ghost mt-4" onClick={() => navigator.clipboard.writeText(link)} data-testid="referral-copy">Salin tautan</button></div>
-      <div className="glass p-8"><p className="eyebrow">Komisi & penarikan</p><p className="mt-3 text-stone">Kode referral sudah dapat dicatat pada pesanan. Komisi dan penarikan belum diaktifkan; belum ada saldo yang dapat dicairkan.</p></div>
+      <div className="glass p-8">
+        <p className="eyebrow">Kode referral Anda</p>
+        <p className="mt-3 font-display text-5xl" data-testid="referral-code">
+          {user?.referral_code}
+        </p>
+        <p
+          className="mt-6 break-all text-sm text-stone"
+          data-testid="referral-link"
+        >
+          {link}
+        </p>
+        <button
+          className="btn-ghost mt-4"
+          onClick={() =>
+            navigator.clipboard
+              .writeText(link)
+              .then(() => setMsg("Tautan disalin"))
+              .catch(() => setMsg("Salin tautan di atas secara manual."))
+          }
+          data-testid="referral-copy"
+        >
+          Salin tautan
+        </button>
+        <p role="status">{msg}</p>
+      </div>
+      <div className="glass p-8">
+        <p className="eyebrow">Kinerja referral</p>
+        <p className="mt-4 text-2xl">
+          {stats === null
+            ? "Data gagal dimuat"
+            : stats
+              ? stats.paid + " lunas dari " + stats.total + " pesanan"
+              : "Memuat…"}
+        </p>
+        <p className="mt-3 text-stone">
+          Jumlah pesanan dengan kode Anda, termasuk pesanan yang dibatalkan.
+          Komisi dan penarikan belum aktif.
+        </p>
+      </div>
     </div>
   );
 }
@@ -109,73 +512,315 @@ function Orders() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
-  const load = () => api("/api/me/orders").then((r) => { setItems(r.items); setError(""); }).catch((e) => setError(e.message));
-  useEffect(() => { load(); }, []);
+  const load = () =>
+    api("/api/me/orders")
+      .then((r) => {
+        setItems(r.items);
+        setError("");
+      })
+      .catch((e) => setError(e.message));
+  useEffect(() => {
+    load();
+  }, []);
   const pay = async (id: string) => {
-    setBusy(id); setError(""); setNotice("");
+    setBusy(id);
+    setError("");
+    setNotice("");
     try {
-      const r = await api<{ payment_url: string }>(`/api/orders/${id}/pay`, { method: "POST" });
+      const r = await api<{ payment_url: string }>(`/api/orders/${id}/pay`, {
+        method: "POST",
+      });
       location.assign(r.payment_url);
-    } catch(e: any) { setError(e.message); } finally { setBusy(""); }
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
   };
   const check = async (id: string) => {
-    setBusy(id); setError(""); setNotice("");
+    setBusy(id);
+    setError("");
+    setNotice("");
     try {
-      const r = await api<{ status: string }>(`/api/orders/${id}/status`, { method: "POST" });
+      const r = await api<{ status: string }>(`/api/orders/${id}/status`, {
+        method: "POST",
+      });
       await load();
-      setNotice(r.status === "success" || r.status === "paid" ? "Pembayaran berhasil diverifikasi." :
-        r.status === "expired" ? "DOKU mengonfirmasi pembayaran kedaluwarsa. Anda dapat memesan ulang." :
-        "Status pembayaran belum final. Paket belum diaktifkan.");
-    } catch(e: any) { setError(e.message); } finally { setBusy(""); }
+      setNotice(
+        r.status === "success" || r.status === "paid"
+          ? "Pembayaran berhasil diverifikasi."
+          : r.status === "expired"
+            ? "DOKU mengonfirmasi pembayaran kedaluwarsa. Anda dapat memesan ulang."
+            : "Status pembayaran belum final. Paket belum diaktifkan.",
+      );
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
   };
   const cancel = async (id: string) => {
-    if (!window.confirm("Batalkan pesanan ini? Hak undangan dari pesanan ini ikut dibatalkan.")) return;
-    setBusy(id); setError(""); setNotice("");
-    try { await api(`/api/orders/${id}/cancel`, { method: "POST" }); await load(); setNotice("Pesanan dibatalkan."); }
-    catch(e: any) { setError(e.message); } finally { setBusy(""); }
+    if (
+      !window.confirm(
+        "Batalkan pesanan ini? Hak undangan dari pesanan ini ikut dibatalkan.",
+      )
+    )
+      return;
+    setBusy(id);
+    setError("");
+    setNotice("");
+    try {
+      await api(`/api/orders/${id}/cancel`, { method: "POST" });
+      await load();
+      setNotice("Pesanan dibatalkan.");
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
   };
   return (
     <div className="glass p-3 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3"><span className="text-sm text-stone">Paket aktif setelah pembayaran terverifikasi.</span><button className="btn-ghost" disabled={!!busy} onClick={() => { setNotice(""); load(); }}>Muat ulang riwayat</button></div>
-      {error && <p className="p-3 text-ember" role="alert">{error}</p>}
-      {notice && <p className="p-3 text-stone" role="status">{notice}</p>}
-      <div className="grid gap-3" data-testid="orders-table">{items?.map((o) => {
-        const pending = o.status === "pending";
-        const timedOut = o.expires_at <= Date.now();
-        const hasPayment = !!o.payment_status;
-        const linkReady = Number(o.payment_link_ready) === 1;
-        const canPay = pending && !timedOut && (!hasPayment || o.payment_status === "created" || (o.payment_status === "pending" && linkReady));
-        const needsCheck = pending && hasPayment;
-        const status = pending && timedOut ? (hasPayment ? "Perlu verifikasi DOKU" : "Kedaluwarsa") :
-          pending && o.payment_status === "created" && !linkReady ? "Tautan belum tersedia" : STATUS[o.status] || o.status;
-        return <article key={o.id} className="grid gap-4 rounded-2xl border border-ink/10 bg-white/35 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
-          <div className="min-w-0"><p className="text-xs break-all text-stone">{o.invoice_number} · {dateID(o.created_at)}</p><p className="mt-2 text-lg font-medium capitalize">{o.package_code} <span className="ml-2 font-normal">{rupiah(o.total)}</span></p><p className="mt-2 text-sm"><span className="rounded-full bg-mist px-3 py-1">{status}</span></p></div>
-          <div className="flex flex-wrap gap-2 sm:justify-end">
-            {canPay && <button className="btn-ghost" disabled={!!busy} onClick={() => pay(o.id)}>{busy === o.id ? "Memproses…" : !hasPayment ? "Bayar" : linkReady ? "Lanjut bayar" : "Pulihkan pembayaran"}</button>}
-            {pending && !hasPayment && <button className="btn-ghost" disabled={!!busy} onClick={() => cancel(o.id)}>Batalkan</button>}
-            {o.status === "paid" && <Link className="btn-primary" to="/dashboard">Undangan saya</Link>}
-            {needsCheck && <button className="btn-ghost" disabled={!!busy} onClick={() => check(o.id)}>Cek status DOKU</button>}
-            {(o.status === "expired" || (pending && timedOut && !hasPayment)) && <Link className="underline" to="/harga">Pesan ulang</Link>}
-          </div>
-        </article>;
-      })}</div>
-      {!items && !error && <p role="status" className="p-6 text-stone">Memuat pembelian…</p>}
-      {items?.length === 0 && <p className="p-6 text-stone">Belum ada pembelian. <Link className="underline" to="/katalog">Lihat template</Link></p>}</div>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3">
+        <span className="text-sm text-stone">
+          Paket aktif setelah pembayaran terverifikasi.
+        </span>
+        <button
+          className="btn-ghost"
+          disabled={!!busy}
+          onClick={() => {
+            setNotice("");
+            load();
+          }}
+        >
+          Muat ulang riwayat
+        </button>
+      </div>
+      {error && (
+        <p className="p-3 text-ember" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="p-3 text-stone" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="grid gap-3" data-testid="orders-table">
+        {items?.map((o) => {
+          const pending = o.status === "pending";
+          const timedOut = o.expires_at <= Date.now();
+          const hasPayment = !!o.payment_status;
+          const linkReady = Number(o.payment_link_ready) === 1;
+          const canPay =
+            pending &&
+            !timedOut &&
+            (!hasPayment ||
+              o.payment_status === "created" ||
+              (o.payment_status === "pending" && linkReady));
+          const needsCheck = pending && hasPayment;
+          const status =
+            pending && timedOut
+              ? hasPayment
+                ? "Perlu verifikasi DOKU"
+                : "Kedaluwarsa"
+              : pending && o.payment_status === "created" && !linkReady
+                ? "Tautan belum tersedia"
+                : STATUS[o.status] || o.status;
+          return (
+            <article
+              key={o.id}
+              className="grid gap-4 rounded-2xl border border-ink/10 bg-white/35 p-4 sm:grid-cols-[1fr_auto] sm:items-center"
+            >
+              <div className="min-w-0">
+                <p className="text-xs break-all text-stone">
+                  {o.invoice_number} · {dateID(o.created_at)}
+                </p>
+                <p className="mt-2 text-lg font-medium capitalize">
+                  {o.package_code}{" "}
+                  <span className="ml-2 font-normal">{rupiah(o.total)}</span>
+                </p>
+                <p className="mt-2 text-sm">
+                  <span className="rounded-full bg-mist px-3 py-1">
+                    {status}
+                  </span>
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 sm:justify-end">
+                {canPay && (
+                  <button
+                    className="btn-ghost"
+                    disabled={!!busy}
+                    onClick={() => pay(o.id)}
+                  >
+                    {busy === o.id
+                      ? "Memproses…"
+                      : !hasPayment
+                        ? "Bayar"
+                        : linkReady
+                          ? "Lanjut bayar"
+                          : "Pulihkan pembayaran"}
+                  </button>
+                )}
+                {pending && !hasPayment && (
+                  <button
+                    className="btn-ghost"
+                    disabled={!!busy}
+                    onClick={() => cancel(o.id)}
+                  >
+                    Batalkan
+                  </button>
+                )}
+                {o.status === "paid" && (
+                  <Link className="btn-primary" to="/dashboard">
+                    Undangan saya
+                  </Link>
+                )}
+                {needsCheck && (
+                  <button
+                    className="btn-ghost"
+                    disabled={!!busy}
+                    onClick={() => check(o.id)}
+                  >
+                    Cek status DOKU
+                  </button>
+                )}
+                {(o.status === "expired" ||
+                  (pending && timedOut && !hasPayment)) && (
+                  <Link className="underline" to="/harga">
+                    Pesan ulang
+                  </Link>
+                )}
+              </div>
+              <details className="sm:col-span-2 border-t pt-3 text-sm">
+                <summary className="cursor-pointer">Rincian tagihan</summary>
+                <dl className="grid grid-cols-[1fr_auto] gap-2 mt-4">
+                  <dt>Harga paket</dt>
+                  <dd>{rupiah(o.subtotal)}</dd>
+                  <dt>Potongan {o.promo_applied ? "promo" : ""}</dt>
+                  <dd>−{rupiah(o.discount_total)}</dd>
+                  <dt>Total</dt>
+                  <dd>{rupiah(o.total)}</dd>
+                  <dt>{o.paid_at ? "Dibayar" : "Batas bayar"}</dt>
+                  <dd>
+                    {new Date(o.paid_at || o.expires_at).toLocaleString(
+                      "id-ID",
+                    )}
+                  </dd>
+                </dl>
+                <button
+                  className="btn-ghost mt-4"
+                  onClick={(e) => {
+                    const a = e.currentTarget.closest("article");
+                    a?.classList.add("invoice-print");
+                    window.print();
+                    a?.classList.remove("invoice-print");
+                  }}
+                >
+                  Cetak atau simpan PDF
+                </button>
+              </details>
+            </article>
+          );
+        })}
+      </div>
+      {!items && !error && (
+        <p role="status" className="p-6 text-stone">
+          Memuat pembelian…
+        </p>
+      )}
+      {items?.length === 0 && (
+        <p className="p-6 text-stone">
+          Belum ada pembelian.{" "}
+          <Link className="underline" to="/katalog">
+            Lihat template
+          </Link>
+        </p>
+      )}
+    </div>
   );
 }
 
 function Account() {
   const { user, refresh } = useApp();
-  const [f, setF] = useState({ name: user?.name || "", phone: user?.phone || "", current_password: "", new_password: "" });
+  const [f, setF] = useState({
+    name: user?.name || "",
+    phone: user?.phone || "",
+    current_password: "",
+    new_password: "",
+  });
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
-  const save = async () => { setSaving(true); setMsg(""); try { await api("/api/auth/profile", { method: "PUT", body: { name: f.name, phone: f.phone, ...(f.new_password ? { current_password: f.current_password, new_password: f.new_password } : {}) } }); setMsg("Tersimpan"); setF(p => ({...p,current_password:"",new_password:""})); await refresh(); } catch (e: any) { setMsg(e.message); } finally { setSaving(false); } };
+  const save = async () => {
+    setSaving(true);
+    setMsg("");
+    try {
+      await api("/api/auth/profile", {
+        method: "PUT",
+        body: {
+          name: f.name,
+          phone: f.phone,
+          ...(f.new_password
+            ? {
+                current_password: f.current_password,
+                new_password: f.new_password,
+              }
+            : {}),
+        },
+      });
+      setMsg("Tersimpan");
+      setF((p) => ({ ...p, current_password: "", new_password: "" }));
+      await refresh();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="glass grid max-w-lg gap-4 p-8">
-      <p className="text-sm text-stone">{user?.email}</p>{user?.has_password === false && <p className="text-sm text-stone">Akun masuk dengan Google. Kelola kata sandi melalui akun Google Anda.</p>}
-      {(["name", "phone", "current_password", "new_password"] as const).filter(k => user?.has_password !== false || !k.includes("password")).map((k) => <label key={k}><span className="label">{{ name: "Nama", phone: "Telepon", current_password: "Kata sandi saat ini", new_password: "Kata sandi baru" }[k]}</span><input className="field" type={k.includes("password") ? "password" : "text"} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} data-testid={`account-${k}`} /></label>)}
-      <button className="btn-primary justify-self-start" disabled={saving} onClick={save} data-testid="account-save">Simpan</button>{msg && <p role="status" className="text-sm" data-testid="account-msg">{msg}</p>}
+      <p className="text-sm text-stone">{user?.email}</p>
+      {user?.has_password === false && (
+        <p className="text-sm text-stone">
+          Akun masuk dengan Google. Kelola kata sandi melalui akun Google Anda.
+        </p>
+      )}
+      {(["name", "phone", "current_password", "new_password"] as const)
+        .filter((k) => user?.has_password !== false || !k.includes("password"))
+        .map((k) => (
+          <label key={k}>
+            <span className="label">
+              {
+                {
+                  name: "Nama",
+                  phone: "Telepon",
+                  current_password: "Kata sandi saat ini",
+                  new_password: "Kata sandi baru",
+                }[k]
+              }
+            </span>
+            <input
+              className="field"
+              type={k.includes("password") ? "password" : "text"}
+              value={f[k]}
+              onChange={(e) => setF({ ...f, [k]: e.target.value })}
+              data-testid={`account-${k}`}
+            />
+          </label>
+        ))}
+      <button
+        className="btn-primary justify-self-start"
+        disabled={saving}
+        onClick={save}
+        data-testid="account-save"
+      >
+        Simpan
+      </button>
+      {msg && (
+        <p role="status" className="text-sm" data-testid="account-msg">
+          {msg}
+        </p>
+      )}
     </div>
   );
 }
-

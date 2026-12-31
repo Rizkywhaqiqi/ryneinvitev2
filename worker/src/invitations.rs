@@ -29,7 +29,11 @@ pub async fn entitlements(req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn list(req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
-    let rows = q_all(&db(&ctx.env)?, "SELECT i.id, i.slug, i.title, i.category_code, i.status, i.active_until, i.published_at, i.updated_at, e.package_code, e.status AS entitlement_status, t.name AS theme_name, t.slug AS theme_slug, t.thumbnail_url, (SELECT COUNT(*) FROM guests g WHERE g.invitation_id = i.id) AS guest_count FROM invitations i JOIN invitation_entitlements e ON e.invitation_id = i.id JOIN themes t ON t.id = i.theme_id WHERE i.owner_id = ? AND i.deleted_at IS NULL ORDER BY i.created_at DESC", &[s(&u.id)]).await?;
+    let rows = q_all(&db(&ctx.env)?, "SELECT i.id, i.slug, i.title, i.category_code, i.status, i.active_until, i.published_at, i.updated_at, e.package_code, e.status AS entitlement_status, t.name AS theme_name, t.slug AS theme_slug, t.thumbnail_url, (SELECT COUNT(*) FROM guests g WHERE g.invitation_id = i.id) AS guest_count,
+        (SELECT COUNT(*) FROM guest_wishes w WHERE w.invitation_id=i.id) AS wish_count,
+        (SELECT COALESCE(SUM(r.pax),0) FROM rsvp r WHERE r.invitation_id=i.id AND r.attendance='hadir') AS attending,
+        (SELECT COUNT(*) FROM checkins c WHERE c.invitation_id=i.id) AS checkin_count,
+        json_extract(e.package_snapshot,'$.qr_limit') AS qr_limit, json_extract(e.package_snapshot,'$.guest_limit') AS guest_limit FROM invitations i JOIN invitation_entitlements e ON e.invitation_id = i.id JOIN themes t ON t.id = i.theme_id WHERE i.owner_id = ? AND i.deleted_at IS NULL ORDER BY i.created_at DESC", &[s(&u.id)]).await?;
     ok(json!({ "items": rows }))
 }
 
@@ -227,7 +231,7 @@ pub async fn upload_media(mut req: Request, ctx: Ctx) -> Result<Response> {
         exec(&d, "DELETE FROM invitation_media WHERE id = ?", &[s(&mid)]).await?;
         return Err(e);
     }
-    ok(json!({ "id": mid, "url": format!("/api/pub/{}", key), "kind": kind }))
+    ok(json!({ "id": mid, "url": format!("/api/pub/{}", key), "kind": kind,"bytes":size,"r2_key":key }))
 }
 
 #[derive(Deserialize)]
@@ -241,7 +245,8 @@ pub async fn guests(req: Request, ctx: Ctx) -> Result<Response> {
     let rows = q_all(&d, "SELECT g.id, g.name, g.phone, g.group_name, g.pax, g.token, g.created_at, r.attendance, r.pax AS rsvp_pax, c.created_at AS checked_in_at FROM guests g LEFT JOIN rsvp r ON r.guest_id = g.id LEFT JOIN checkins c ON c.guest_id = g.id WHERE g.invitation_id = ? ORDER BY g.created_at DESC", &[s(&id)]).await?;
     let rsvps = q_all(&d, "SELECT name, attendance, pax, guest_id, created_at FROM rsvp WHERE invitation_id = ? ORDER BY created_at DESC LIMIT 500", &[s(&id)]).await?;
     let wishes = q_all(&d, "SELECT id, name, message, hidden, created_at FROM guest_wishes WHERE invitation_id = ? ORDER BY created_at DESC LIMIT 500", &[s(&id)]).await?;
-    ok(json!({ "items": rows, "rsvp": rsvps, "wishes": wishes, "guest_limit": inv["guest_limit"], "slug": vs(&inv, "slug"), "status": vs(&inv, "status") }))
+    let total = q_one(&d, "SELECT COALESCE(SUM(pax),0) AS attending FROM rsvp WHERE invitation_id=? AND attendance='hadir'", &[s(&id)]).await?.unwrap_or_default();
+    ok(json!({ "attending":total["attending"], "items": rows, "rsvp": rsvps, "wishes": wishes, "guest_limit": inv["guest_limit"],"qr_limit":inv["qr_limit"],"qr_active":voi(&inv,"active_until").is_none_or(|v| v>now_ms()) && vs(&inv,"status")=="published" && vs(&inv,"entitlement_status")=="active" && pass_active(&ctx.env,&inv).await?, "slug": vs(&inv, "slug"), "status": vs(&inv, "status") }))
 }
 
 pub async fn add_guest(mut req: Request, ctx: Ctx) -> Result<Response> {
@@ -273,10 +278,11 @@ pub async fn delete_guest(req: Request, ctx: Ctx) -> Result<Response> {
     let gid = ctx.param("gid").cloned().unwrap_or_default();
     let d = db(&ctx.env)?;
     if owned(&d, &u, &id).await?.is_none() { return err(404, "Undangan tidak ditemukan") }
+    if q_one(&d,"SELECT id FROM checkins WHERE invitation_id=? AND guest_id=?",&[s(&id),s(&gid)]).await?.is_some(){return err(409,"Tamu yang sudah check-in tidak dapat dihapus");}
     d.batch(vec![
         stmt(&d, "UPDATE rsvp SET guest_id = NULL WHERE guest_id = ? AND invitation_id = ?", &[s(&gid), s(&id)])?,
         stmt(&d, "UPDATE guest_wishes SET guest_id = NULL WHERE guest_id = ? AND invitation_id = ?", &[s(&gid), s(&id)])?,
-        stmt(&d, "DELETE FROM checkins WHERE guest_id = ? AND invitation_id = ?", &[s(&gid), s(&id)])?,
+
         stmt(&d, "DELETE FROM guests WHERE id = ? AND invitation_id = ?", &[s(&gid), s(&id)])?,
     ]).await?;
     ok(json!({ "ok": true }))
@@ -305,8 +311,12 @@ pub async fn public_guest(req: Request, ctx: Ctx) -> Result<Response> {
     let slug = ctx.param("slug").cloned().unwrap_or_default();
     let token = query_param(&req, "to").unwrap_or_default();
     if token.len() != 24 { return ok(json!({ "guest": null })); }
-    let row = q_one(&db(&ctx.env)?, "SELECT g.name, g.pax FROM guests g JOIN invitations i ON i.id = g.invitation_id WHERE g.token = ? AND i.slug = ? AND i.status = 'published' AND EXISTS(SELECT 1 FROM invitation_entitlements e WHERE e.invitation_id=i.id AND e.status='active') AND EXISTS(SELECT 1 FROM users u WHERE u.id=i.owner_id AND u.status='active') AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until > ?)", &[s(&token), s(&slug), n(now_ms())]).await?;
-    let mut r = Response::from_json(&json!({ "guest": row }))?;
+    let mut row = q_one(&db(&ctx.env)?, "SELECT g.name, g.pax,g.pass_code,i.id,i.snapshot_key,i.published_revision,json_extract(e.package_snapshot,'$.qr_enabled') AS qr_enabled FROM guests g JOIN invitations i ON i.id = g.invitation_id JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE g.token = ? AND i.slug = ? AND i.status = 'published' AND EXISTS(SELECT 1 FROM invitation_entitlements e WHERE e.invitation_id=i.id AND e.status='active') AND EXISTS(SELECT 1 FROM users u WHERE u.id=i.owner_id AND u.status='active') AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until > ?)", &[s(&token), s(&slug), n(now_ms())]).await?;
+    let pass=if let Some(g)=row.as_ref(){
+        if pass_active(&ctx.env,g).await? { Some(vs(g,"pass_code")) } else {None}
+    }else{None};
+    let guest=row.take().map(|g|json!({"name":g["name"],"pax":g["pax"]}));
+    let mut r = Response::from_json(&json!({ "guest": guest,"pass":pass }))?;
     r.headers_mut().set("cache-control", "private, no-store")?;
     Ok(r)
 }
@@ -389,3 +399,57 @@ pub async fn list_wishes(_req: Request, ctx: Ctx) -> Result<Response> {
 
 
 
+
+#[derive(Deserialize)]
+struct Visibility { hidden: bool }
+
+pub async fn moderate(mut req: Request, ctx: Ctx) -> Result<Response> {
+    let u = guard!(require_user(&req, &ctx.env).await);
+    let body = guard!(bounded_json::<Visibility>(&mut req).await);
+    let id = ctx.param("id").cloned().unwrap_or_default();
+    let wid = ctx.param("wid").cloned().unwrap_or_default();
+    let changed = exec(&db(&ctx.env)?, "UPDATE guest_wishes SET hidden=? WHERE id=? AND invitation_id=? AND EXISTS(SELECT 1 FROM invitations i WHERE i.id=guest_wishes.invitation_id AND i.owner_id=? AND i.deleted_at IS NULL)",
+        &[n(body.hidden as i64),s(&wid),s(&id),s(&u.id)]).await?;
+    if changed != 1 { return err(404,"Ucapan tidak ditemukan"); }
+    audit(&ctx.env,Some(&u.id),"wish.visibility",&wid,json!({"hidden":body.hidden}),&client_ip(&req)).await;
+    ok(json!({"ok":true}))
+}
+
+async fn pass_active(env: &Env, row: &Value) -> Result<bool> {
+    if vi(row, "qr_enabled") != 1 { return Ok(false); }
+    let Some(snap) = crate::runtime::read_snapshot(env,row).await? else { return Ok(false) };
+    Ok(snap["payload"]["data"]["guestpass"]["enabled"].as_bool()==Some(true))
+}
+
+#[derive(Deserialize)]
+struct Scan { pass: String }
+
+pub async fn checkin(mut req: Request, ctx: Ctx) -> Result<Response> {
+    let u = guard!(require_user(&req, &ctx.env).await);
+    let id = ctx.param("id").cloned().unwrap_or_default();
+    let code = guard!(bounded_json::<Scan>(&mut req).await).pass;
+    if code.len()!=32 || !code.bytes().all(|b|b.is_ascii_hexdigit()) { return err(400,"Kode QR tidak valid"); }
+    let d = db(&ctx.env)?;
+    let Some(inv)=owned(&d,&u,&id).await? else { return err(404,"Undangan tidak ditemukan"); };
+    if vs(&inv,"status")!="published" || vs(&inv,"entitlement_status")!="active" || !pass_active(&ctx.env,&inv).await? {
+        return err(403,"Check-in tidak aktif pada terbitan ini");
+    }
+    let Some(g)=q_one(&d,"SELECT id,name,pax FROM guests WHERE invitation_id=? AND pass_code=?",&[s(&id),s(&code)]).await? else { return err(404,"Kode tidak sesuai undangan"); };
+    let gid=vs(&g,"id");
+    let changed=exec(&d,"INSERT INTO checkins(id,invitation_id,guest_id,checked_by,created_at)
+        SELECT ?,i.id,g.id,i.owner_id,? FROM invitations i JOIN guests g ON g.invitation_id=i.id
+        JOIN invitation_entitlements e ON e.invitation_id=i.id
+        WHERE i.id=? AND i.owner_id=? AND i.deleted_at IS NULL AND i.status='published'
+        AND (i.active_until IS NULL OR i.active_until>?) AND i.published_revision=? AND e.status='active'
+        AND g.id=? AND g.pass_code=? AND json_extract(e.package_snapshot,'$.qr_enabled')=1
+        AND (SELECT COUNT(*) FROM checkins WHERE invitation_id=i.id)<COALESCE(json_extract(e.package_snapshot,'$.qr_limit'),10000)
+        ON CONFLICT(guest_id) DO NOTHING",
+        &[s(&new_id()),s(&now_iso()),s(&id),s(&u.id),n(now_ms()),n(vi(&inv,"published_revision")),s(&gid),s(&code)]).await?;
+    if changed!=1 {
+        if q_one(&d,"SELECT id FROM checkins WHERE guest_id=? AND invitation_id=?",&[s(&gid),s(&id)]).await?.is_some(){
+            return err(409,"Tamu sudah check-in");
+        }
+        return err(409,"Kuota habis atau undangan berubah. Muat ulang daftar tamu.");
+    }
+    ok(json!({"name":g["name"],"pax":g["pax"]}))
+}

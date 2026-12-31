@@ -410,3 +410,5 @@ mod tests {
         assert_ne!(a,signature("client","id","Request-Timestamp","ts","/b",b"{}","key"));
     }
 }
+
+pub fn configured(env: &Env) -> bool { config(env).is_some() }

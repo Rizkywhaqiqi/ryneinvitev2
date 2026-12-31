@@ -131,7 +131,7 @@ pub fn build_html(env: &Env, req: &Request, index: &str, base: &str, payload: &V
     payload["parentOrigin"] = json!(parent_origin);
     let data = payload.to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
     let inject = format!(
-        "<base href=\"{}\"><script nonce=\"{}\">window.__RYNE__={};</script><script src=\"{}/api/rt/sdk.js?v=4\"></script>",
+        "<base href=\"{}\"><script nonce=\"{}\">window.__RYNE__={};</script><script src=\"{}/api/rt/sdk.js?v=5\"></script>",
         base, nonce, data, rt_origin(env)
     );
     let lower = index.to_ascii_lowercase();
