@@ -1,7 +1,7 @@
 name: Build production bundle
 on:
-  push:
-    branches: [build/mail-receipts]
+  pull_request:
+    branches: [fix/transactional-mail-receipts]
   workflow_dispatch:
 permissions:
   contents: read
