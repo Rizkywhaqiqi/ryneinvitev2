@@ -64,7 +64,7 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn list(req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
-    let rows = q_all(&db(&ctx.env)?, "SELECT o.id, o.invoice_number, o.status, o.subtotal, o.discount_total, o.total, o.expires_at, o.paid_at, o.created_at, i.package_code, i.promo_applied FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.user_id = ? ORDER BY o.created_at DESC LIMIT 100", &[s(&u.id)]).await?;
+    let rows = q_all(&db(&ctx.env)?, "SELECT o.id, o.invoice_number, o.status, o.subtotal, o.discount_total, o.total, o.expires_at, o.paid_at, o.created_at, i.package_code, i.promo_applied, p.status AS payment_status, CASE WHEN COALESCE(p.payment_url,'')<>'' THEN 1 ELSE 0 END AS payment_link_ready FROM orders o JOIN order_items i ON i.order_id = o.id LEFT JOIN payments p ON p.order_id=o.id AND p.provider='doku' WHERE o.user_id = ? ORDER BY o.created_at DESC LIMIT 100", &[s(&u.id)]).await?;
     ok(json!({ "items": rows }))
 }
 
@@ -72,4 +72,11 @@ pub async fn pay(req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
     let id = ctx.param("id").cloned().unwrap_or_default();
     crate::doku::pay(&ctx.env, &u, &id).await
+}
+
+pub async fn check_status(req: Request, ctx: Ctx) -> Result<Response> {
+    let u = guard!(require_user(&req, &ctx.env).await);
+    if rate_limited(&ctx.env,&format!("payment-status:{}",u.id)).await { return err(429,"Terlalu banyak pemeriksaan status."); }
+    let id = ctx.param("id").cloned().unwrap_or_default();
+    crate::doku::check_status(&ctx.env, &u, &id).await
 }
