@@ -146,7 +146,8 @@ pub async fn publish(req: Request, ctx: Ctx) -> Result<Response> {
     r2_put(&bucket, &key, snap.to_string().into_bytes(), "application/json", None).await?;
     let changed = exec(&d, "UPDATE invitations SET status = 'published', published_revision = ?, published_template_version_id = ?, published_at = COALESCE(published_at, ?), active_until = ?, updated_at = ?, snapshot_key = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL AND published_revision = ? AND status = ? AND updated_at = ? AND EXISTS (SELECT 1 FROM invitation_entitlements WHERE invitation_id = ? AND status='active')",
         &[n(rev), s(&vs(&theme, "template_version_id")), s(&now_iso()), on(active_until), s(&now_iso()), s(&key), s(&id),s(&u.id),n(rev-1),s(&vs(&inv,"status")),s(&vs(&inv,"updated_at")),s(&id)]).await?;
-    if changed != 1 { let _ = bucket.delete(&key).await; return err(409,"Undangan berubah. Muat ulang dan coba lagi."); }
+    // The primary-key UPDATE can match at most one invitation. D1 also counts outbox triggers.
+    if changed == 0 { let _ = bucket.delete(&key).await; return err(409,"Undangan berubah. Muat ulang dan coba lagi."); }
     let old = vs(&inv,"snapshot_key");
     if !old.is_empty() { let _ = bucket.delete(&old).await; }
     purge_invitation(&ctx.env, &slug).await;
