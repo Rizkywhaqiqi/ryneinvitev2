@@ -88,32 +88,69 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     let d = db(env)?;
     let Some(order) = q_one(&d, "SELECT * FROM orders WHERE id = ? AND user_id = ?", &[s(id),s(&user.id)]).await? else { return err(404,"Pesanan tidak ditemukan") };
     if vs(&order,"status") != "pending" || vi(&order,"expires_at") < now_ms() { return err(409,"Pesanan sudah tidak dapat dibayar"); }
-    if let Some(p) = q_one(&d,"SELECT status,payment_url FROM payments WHERE order_id = ? AND provider = 'doku'",&[s(id)]).await? {
-        let url = vs(&p,"payment_url");
-        return if vs(&p,"status") == "pending" && safe_payment_url(&url) { ok(json!({"payment_url":url})) }
-            else { err(409,"Pembayaran sedang ditinjau. Jangan membuat pembayaran baru untuk invoice ini.") };
-    }
-    let minutes = (vi(&order,"expires_at") - now_ms()) / 60_000;
-    if minutes < 5 { return err(409,"Waktu pembayaran hampir habis. Buat pesanan baru."); }
     let origin = var(env,"PUBLIC_ORIGIN").trim_end_matches('/').to_string();
     let valid_origin = Url::parse(&origin).ok().map(|u| u.scheme()=="https" && u.path()=="/" && u.query().is_none() && u.fragment().is_none() && u.username().is_empty() && u.password().is_none()).unwrap_or(false);
     if !valid_origin { return err(503,"URL sandbox publik HTTPS belum disiapkan"); }
-    let payment_id = new_id();
-    let request_id = new_id();
     let total = vi(&order,"total");
     let invoice = vs(&order,"invoice_number");
     if total <= 0 { return err(409,"Nilai pesanan tidak valid"); }
-    let body = json!({"order":{"amount":total,"currency":"IDR","invoice_number":invoice,"callback_url":format!("{}/dashboard/riwayat",origin),"auto_redirect":true},
+    let expires = vi(&order,"expires_at");
+    let make_body = |minutes: i64| json!({"order":{"amount":total,"currency":"IDR","invoice_number":invoice,"callback_url":format!("{}/dashboard/riwayat",origin),"auto_redirect":true},
         "payment":{"payment_due_date":minutes}}).to_string();
-    let now = now_iso();
-    // Claim a single checkout before the network call. Hold promo during ambiguous outcomes.
-    let result = d.batch(vec![
-        stmt(&d,"INSERT OR IGNORE INTO payments (id,order_id,provider,request_id,amount,status,created_at,updated_at) SELECT ?,id,'doku',?,total,'created',?,? FROM orders WHERE id=? AND status='pending' AND expires_at > ?",
-            &[s(&payment_id),s(&request_id),s(&now),s(&now),s(id),n(now_ms())])?,
-        stmt(&d,"UPDATE promotion_reservations SET expires_at=? WHERE status='reserved' AND order_item_id IN (SELECT i.id FROM order_items i JOIN payments p ON p.order_id=i.order_id WHERE p.id=?)",
-            &[n(HOLD),s(&payment_id)])?,
-    ]).await?;
-    if result.first().and_then(|r|r.meta().ok().flatten()).and_then(|m|m.changes).unwrap_or(0) != 1 { return err(409,"Checkout sudah diproses. Muat ulang halaman."); }
+    let (payment_id, request_id, body, resuming);
+    if let Some(p) = q_one(&d,"SELECT id,request_id,amount,status,payment_url,created_at,updated_at FROM payments WHERE order_id = ? AND provider = 'doku'",&[s(id)]).await? {
+        let url = vs(&p,"payment_url");
+        if vs(&p,"status") == "pending" && safe_payment_url(&url) { return ok(json!({"payment_url":url})); }
+        if vs(&p,"status") != "created" || !url.is_empty() || vi(&p,"amount") != total {
+            return err(409,"Pembayaran sedang ditinjau. Hubungi pengelola.");
+        }
+        // Legacy sandbox rows used this exact immutable origin and the original
+        // order expiry and attempt timestamp. Never retry under a different
+        // origin, ID, amount, invoice or expiry. Do not retry near minute
+        // boundaries where legacy timestamp rounding can make the body ambiguous.
+        if origin != "https://ryneinvite-staging.ryneproject.workers.dev" {
+            return err(409,"Pemulihan otomatis belum tersedia untuk lingkungan ini.");
+        }
+        let created = js_sys::Date::parse(&vs(&p,"created_at"));
+        let updated = js_sys::Date::parse(&vs(&p,"updated_at"));
+        let now = now_ms();
+        if !created.is_finite() || !updated.is_finite() || created > now as f64 || updated > now as f64 {
+            return err(409,"Waktu pengajuan pembayaran tidak dapat diverifikasi.");
+        }
+        if now - (updated as i64) < 30_000 { return err(429,"Pembayaran sedang diproses. Coba lagi setelah 30 detik."); }
+        let remaining = expires - created as i64;
+        if remaining < 300_000 || remaining % 60_000 >= 59_000 || expires - now < 60_000 {
+            return err(409,"Pembayaran ini perlu diperiksa pengelola atau telah mendekati kedaluwarsa.");
+        }
+        payment_id = vs(&p,"id");
+        request_id = vs(&p,"request_id");
+        if request_id.is_empty() || request_id.len() > 128 { return err(409,"Identitas permintaan pembayaran tidak valid."); }
+        body = make_body(remaining / 60_000);
+        let old_update = vs(&p,"updated_at");
+        let claimed = exec(&d,"UPDATE payments SET updated_at=? WHERE id=? AND status='created' AND updated_at=? AND EXISTS (SELECT 1 FROM orders WHERE orders.id=payments.order_id AND status='pending' AND expires_at>?)",
+            &[s(&now_iso()),s(&payment_id),s(&old_update),n(now)]).await?;
+        if claimed != 1 { return err(409,"Pembayaran sedang diproses. Perbarui status."); }
+        resuming = true;
+    } else {
+        // Capture a single timestamp for the first request and the persisted
+        // attempt so its payment_due_date can be reconstructed deterministically.
+        let now = now_iso();
+        let created = js_sys::Date::parse(&now) as i64;
+        let minutes = (expires - created) / 60_000;
+        if minutes < 5 { return err(409,"Waktu pembayaran hampir habis. Buat pesanan baru."); }
+        payment_id = new_id();
+        request_id = new_id();
+        body = make_body(minutes);
+        resuming = false;
+        // Claim a single checkout before the network call. Hold promo during ambiguous outcomes.
+        let result = d.batch(vec![
+            stmt(&d,"INSERT OR IGNORE INTO payments (id,order_id,provider,request_id,amount,status,created_at,updated_at) SELECT ?,id,'doku',?,total,'created',?,? FROM orders WHERE id=? AND status='pending' AND expires_at > ?",
+                &[s(&payment_id),s(&request_id),s(&now),s(&now),s(id),n(now_ms())])?,
+            stmt(&d,"UPDATE promotion_reservations SET expires_at=? WHERE status='reserved' AND order_item_id IN (SELECT i.id FROM order_items i JOIN payments p ON p.order_id=i.order_id WHERE p.id=?)",
+                &[n(HOLD),s(&payment_id)])?,
+        ]).await?;
+        if result.first().and_then(|r|r.meta().ok().flatten()).and_then(|m|m.changes).unwrap_or(0) != 1 { return err(409,"Checkout sudah diproses. Muat ulang halaman."); }
+    }
     let ts = stamp();
     let headers = Headers::new();
     headers.set("content-type","application/json")?;
@@ -122,7 +159,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     headers.set("request-timestamp",&ts)?;
     headers.set("signature",&signature(&c.client,&request_id,"Request-Timestamp",&ts,TARGET,body.as_bytes(),&c.key))?;
     // The pinned Workers compatibility date supports manual redirect handling.
-    // Do not follow any redirect carrying signed checkout headers; only HTTP 200 is accepted below.
+    // Do not follow any redirect carrying signed checkout headers; only signed HTTP 200 or a documented idempotent 409 is accepted below.
     let mut init = RequestInit::new();
     init.with_method(Method::Post).with_headers(headers).with_body(Some(s(&body))).with_redirect(RequestRedirect::Manual);
     let mut response = match Fetch::Request(Request::new_with_init(API,&init)?).send().await {
@@ -131,7 +168,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     let status = response.status_code();
     let (cid,rid,rts,sig) = (header(response.headers(),"client-id"),header(response.headers(),"request-id"),header(response.headers(),"response-timestamp"),header(response.headers(),"signature"));
     let bytes = response.bytes().await?;
-    if status != 200 || cid != c.client || rid != request_id || rts.is_empty() ||
+    if !(status == 200 || (resuming && status == 409)) || cid != c.client || rid != request_id || rts.is_empty() ||
         !constant_eq(sig.as_bytes(),signature(&cid,&rid,"Response-Timestamp",&rts,TARGET,&bytes,&c.key).as_bytes()) {
         console_warn!("doku.checkout_stage=response_verification http_status={}", status);
         return err(502,"Respons DOKU belum dapat diverifikasi. Hubungi pengelola.");
@@ -149,7 +186,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
         return err(502,"Rincian pembayaran DOKU tidak sesuai. Hubungi pengelola.");
     }
     let Some(url) = validated_url else { return err(502,"Tautan pembayaran DOKU belum dapat diverifikasi."); };
-    console_warn!("doku.checkout_stage=checkout_verified url_mode={}",url_mode);
+    console_warn!("doku.checkout_stage=checkout_verified url_mode={} resuming={}",url_mode,resuming);
     // A concurrent SUCCESS event must never be overwritten by pending.
     exec(&d,"UPDATE payments SET status='pending',payment_url=?,updated_at=? WHERE id=? AND status='created'",&[s(&url),s(&now_iso()),s(&payment_id)]).await?;
     ok(json!({"payment_url":url}))
