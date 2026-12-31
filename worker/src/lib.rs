@@ -68,6 +68,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get_async("/api/me/orders", orders::list)
         .post_async("/api/orders", orders::create)
         .post_async("/api/orders/:id/pay", orders::pay)
+        .post_async("/api/orders/:id/status", orders::check_status)
         .post_async("/api/payments/doku/notification", doku::notification)
         .get_async("/api/invitations", invitations::list)
         .post_async("/api/invitations", invitations::create)
