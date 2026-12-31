@@ -45,6 +45,7 @@ Available as `Ryne.data` (read only display data — never account, payment, or 
 | `labels` | category terminology: `hosts, host_role, events, story, opening, closing, to` |
 | `headline`, `quote` | string, `{ text, source }` |
 | `cover` | `{ photo }` |
+| `background` | `{ photo }` — latar isi opsional; Serat menggunakan efek glass ringan, kosong kembali ke polos. URL media milik undangan yang sama. |
 | `hosts[]` | `{ name, full_name, parents, age, photo }` (couple, celebrant, owner) |
 | `events[]` | `{ id, name, date (YYYY-MM-DD), start, end, timezone, venue: { name, address, map_url } }` |
 | `rundown[]` | `{ time, title }` |
@@ -92,3 +93,4 @@ Rendered via `/api/render/*` with a response CSP including `sandbox allow-script
 ## 8. Example
 
 `/docs/serat-1.0.0-example.zip` is a complete working master (the Essential launch template) that can be studied and re-imported with a new version number.
+

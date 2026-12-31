@@ -77,7 +77,7 @@ pub async fn detail(req: Request, ctx: Ctx) -> Result<Response> {
     let fields = q_one(&d, "SELECT fields_json FROM event_categories WHERE code = ?", &[s(&vs(&inv, "category_code"))]).await?.map(|r| serde_json::from_str::<Value>(&vs(&r, "fields_json")).unwrap_or(json!([]))).unwrap_or(json!([]));
     let media = q_all(&d, "SELECT id, r2_key, kind, bytes, created_at FROM invitation_media WHERE invitation_id = ? ORDER BY created_at", &[s(&id)]).await?;
     let preview_token = sign_token(&ctx.env, &format!("inv:{}", id), 30 * 60 * 1000);
-    ok(json!({ "invitation": inv, "theme": { "slug": vs(&theme, "slug"), "name": vs(&theme, "name"), "collection": vs(&theme, "collection"), "capabilities": manifest["capabilities"], "optional_sections": manifest["optional_sections"] }, "labels": labels, "fields": fields, "media": media, "preview_token": preview_token }))
+    ok(json!({ "invitation": inv, "theme": { "slug": vs(&theme, "slug"), "name": vs(&theme, "name"), "collection": vs(&theme, "collection"), "master": manifest["id"], "capabilities": manifest["capabilities"], "optional_sections": manifest["optional_sections"] }, "labels": labels, "fields": fields, "media": media, "preview_token": preview_token }))
 }
 
 #[derive(Deserialize)]
@@ -124,7 +124,7 @@ pub async fn publish(req: Request, ctx: Ctx) -> Result<Response> {
     let Some(inv) = owned(&d, &u, &id).await? else { return err(404, "Undangan tidak ditemukan") };
     if vs(&inv, "entitlement_status") != "active" { return err(402, "Undangan hanya dapat dipublikasikan setelah pembayaran terverifikasi"); }
     if let Some(until) = voi(&inv, "active_until") { if until < now_ms() { return err(403, "Masa aktif undangan telah berakhir"); } }
-    let Some(theme) = q_one(&d, "SELECT t.overrides_json, t.template_version_id, t.collection, t.status, v.status AS vstatus, v.assets_json FROM themes t JOIN template_versions v ON v.id = t.template_version_id WHERE t.id = ?", &[s(&vs(&inv, "theme_id"))]).await? else { return err(404, "Template tidak ditemukan") };
+    let Some(theme) = q_one(&d, "SELECT t.overrides_json, t.template_version_id, t.collection, t.status, v.status AS vstatus, v.assets_json, v.manifest_json FROM themes t JOIN template_versions v ON v.id = t.template_version_id WHERE t.id = ?", &[s(&vs(&inv, "theme_id"))]).await? else { return err(404, "Template tidak ditemukan") };
     if vs(&theme, "vstatus") != "approved" || vs(&theme, "status") != "published" { return err(409, "Template sedang tidak tersedia"); }
     if package_rank(&d, &vs(&theme, "collection")).await? > vi(&inv, "package_rank") { return err(403, "Template ini memerlukan paket yang lebih tinggi"); }
     let raw: Value = serde_json::from_str(&vs(&inv,"data_json")).unwrap_or(json!({}));
@@ -135,6 +135,7 @@ pub async fn publish(req: Request, ctx: Ctx) -> Result<Response> {
     merged["data_json"] = json!(clean.to_string());
     merged["overrides_json"] = theme["overrides_json"].clone();
     merged["assets_json"] = theme["assets_json"].clone();
+    merged["manifest_json"] = theme["manifest_json"].clone();
     let payload = invitation_payload(&d, &merged, "live", "").await?;
     let active_until = voi(&inv, "active_until").or_else(|| Some(now_ms() + voi(&inv, "active_days").unwrap_or(180).clamp(1,3650) * 86_400_000));
     let rev = vi(&inv, "published_revision") + 1;
@@ -383,5 +384,6 @@ pub async fn list_wishes(_req: Request, ctx: Ctx) -> Result<Response> {
     r.headers_mut().set("cache-control", "no-store")?;
     Ok(r)
 }
+
 
 

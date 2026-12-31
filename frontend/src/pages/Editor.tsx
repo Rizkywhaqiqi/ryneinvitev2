@@ -132,6 +132,16 @@ export default function Editor() {
         {Object.entries(LISTS).filter(([k]) => fields.includes(k.split(".")[0]) || k === "hosts").map(([k, cfg]) => (
           <Block key={k} title={cfg.label}><ListEditor items={get(data, k) || []} cfg={cfg} upload={upload} onChange={(v) => change(setPath(data, k, v))} testId={k} /></Block>
         ))}
+        {d.theme.master === "serat" && <Block title="Latar belakang undangan">
+          <p className="text-sm text-stone">Pilih warna polos bawaan Serat atau gunakan foto dengan lapisan kaca lembut. Foto sampul dan galeri tetap terpisah.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-mist/60 p-3" data-testid="serat-background-mode">
+            <span className="text-sm font-medium">Aktif: {get(data,"background.photo") ? "Foto + glass" : "Polos bawaan"}</span>
+            {get(data,"background.photo") && <button type="button" className="btn-ghost py-2 text-sm" onClick={() => change(setPath(latest.current.data,"background.photo",""))}>Kembali ke polos</button>}
+          </div>
+          <ImageField label="Foto latar (opsional)" value={get(data,"background.photo")} onUpload={upload} onChange={(v) => change(setPath(latest.current.data,"background.photo",v))} testId="background" />
+          {get(data,"cover.photo") && <button type="button" className="btn-ghost justify-self-start text-sm" onClick={() => change(setPath(latest.current.data,"background.photo",get(latest.current.data,"cover.photo")))}>Gunakan foto sampul</button>}
+          <p className="text-xs text-stone">Foto baru menggunakan kuota media paket. Menggunakan foto sampul tidak menambah unggahan.</p>
+        </Block>}
         <Block title="Dress code"><Text p="dresscode.text" label="Keterangan" /><label className="block"><span className="label">Warna (pisahkan dengan koma, format #hex)</span><input className="field" defaultValue={(get(data, "dresscode.colors") || []).join(", ")} onBlur={(e) => change(setPath(data, "dresscode.colors", e.target.value.split(",").map((x) => x.trim()).filter((x) => /^#[0-9a-f]{3,8}$/i.test(x))))} data-testid="field-dresscode.colors" /></label></Block>
         <Block title="RSVP & musik">
           <label className="flex items-center gap-3"><input type="checkbox" checked={get(data, "rsvp.enabled") !== false} onChange={(e) => change(setPath(data, "rsvp.enabled", e.target.checked))} data-testid="field-rsvp.enabled" />Aktifkan RSVP</label>
@@ -183,5 +193,6 @@ function ListEditor({ items, cfg, onChange, upload, testId }: { items: any[]; cf
     </div>
   );
 }
+
 
 

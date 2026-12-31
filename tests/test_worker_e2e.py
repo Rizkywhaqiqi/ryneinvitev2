@@ -95,6 +95,8 @@ check("draft media not anonymous",httpx.get(API+media_url).status_code==404)
 check("draft media owner only",cust.req("GET",media_url).status_code==200 and other.req("GET",media_url).status_code==404)
 check("signed preview media works",httpx.get(API+media_url+"?pt="+d["preview_token"]).status_code==200)
 check("foreign media reference rejected",cust.req("PUT",f"/api/invitations/{inv['id']}",json={"data":{"cover":{"photo":media_url}}}).status_code==403)
+check("foreign background media reference rejected",cust.req("PUT",f"/api/invitations/{inv['id']}",json={"data":{"background":{"photo":media_url}}}).status_code==403)
+check("external background URL rejected",cust.req("PUT",f"/api/invitations/{inv2['id']}",json={"data":{"background":{"photo":"https://example.test/photo.webp"}}}).status_code==403)
 data["cover"]={"photo":media_url}; data["private_email"]="do-not-publish@example.test"
 check("save strips private keys",cust.req("PUT",f"/api/invitations/{inv2['id']}",json={"data":data}).status_code==200)
 pub = cust.req("POST", f"/api/invitations/{inv2['id']}/publish").json()
@@ -154,5 +156,6 @@ ok = sum(1 for r in results if r[1]); print(f"\n{ok}/{len(results)} passed")
 report=pathlib.Path(os.environ.get("RYNE_TEST_REPORT","test_reports/worker_e2e.json")); report.parent.mkdir(parents=True,exist_ok=True)
 report.write_text(json.dumps([{"test": n, "passed": p, "info": str(i)} for n, p, i in results],indent=2))
 raise SystemExit(0 if ok == len(results) else 1)
+
 
 
