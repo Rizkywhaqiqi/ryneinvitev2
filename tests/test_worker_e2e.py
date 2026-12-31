@@ -95,7 +95,7 @@ check("admin sets default music",admin.req("PUT",f"/api/admin/themes/{theme_id}"
 ent = next(e for e in cust.req("GET", "/api/me/entitlements").json()["items"] if e["package_code"] == "story")
 inv2 = cust.req("POST", "/api/invitations", json={"entitlement_id": ent["id"], "theme_slug": story_theme, "title": "Uji Terbit"}).json()
 d = cust.req("GET", f"/api/invitations/{inv2['id']}").json()
-data = d["invitation"]["data_json"]; data["headline"] = "Bima & Laras"
+data = d["invitation"]["data_json"]; data["headline"] = "Bima & Laras"; data["guestpass"]={"enabled":True}
 check("new invitation inherits template music",data.get("music",{}).get("src")==track["src"])
 
 check("save invitation data", cust.req("PUT", f"/api/invitations/{inv2['id']}", json={"title": "Uji Terbit", "data": data}).status_code == 200)
@@ -138,6 +138,31 @@ check("repeat RSVP upserts for same guest", rr.status_code == 200 and len([x for
 check("guest wish accepted", httpx.post(API + f"/api/public/inv/{slug}/wishes", json={"name": "Tamu Satu", "message": "Selamat!"}).status_code == 200)
 check("wishes listed publicly without guest list", httpx.get(API + f"/api/public/inv/{slug}/wishes").json()["items"][0]["message"] == "Selamat!")
 check("guest list not public", httpx.get(API + f"/api/invitations/{inv2['id']}/guests").status_code == 401)
+base=f"/api/invitations/{inv2['id']}"
+wish=cust.req("GET",base+"/guests").json()["wishes"][0]
+wp=base+"/wishes/"+wish["id"]
+check("only owner can hide wish",other.req("PUT",wp,json={"hidden":True}).status_code==404)
+check("owner hides wish",cust.req("PUT",wp,json={"hidden":True}).status_code==200 and not httpx.get(API+f"/api/public/inv/{slug}/wishes").json()["items"])
+check("owner restores wish",cust.req("PUT",wp,json={"hidden":False}).status_code==200 and len(httpx.get(API+f"/api/public/inv/{slug}/wishes").json()["items"])==1)
+qr={"pass":pg.get("pass") or ""}
+check("pass delivered for eligible guest",len(qr["pass"])==32)
+check("check-in ownership",other.req("POST",base+"/checkin",json=qr).status_code==404)
+check("invalid pass",cust.req("POST",base+"/checkin",json={"pass":"a"*32}).status_code==404)
+check("valid check-in",cust.req("POST",base+"/checkin",json=qr).status_code==200)
+check("check-in replay blocked",cust.req("POST",base+"/checkin",json=qr).status_code==409)
+check("mail queue is admin only",cust.req("GET","/api/admin/emails").status_code==403 and admin.req("GET","/api/admin/emails").status_code==200)
+ticket=cust.req("POST","/api/me/support",json={"message":"Pertanyaan uji"}).json()
+check("support ticket created",bool(ticket.get("id")))
+check("support inbox is admin only",cust.req("GET","/api/admin/support").status_code==403)
+check("other account has no access to ticket",not other.req("GET","/api/me/support").json()["items"])
+check("duplicate support request prevented",cust.req("POST","/api/me/support",json={"message":"Ulang"}).status_code==409)
+check("renewal requires ownership",other.req("POST","/api/me/support",json={"message":"Uji","invitation_id":inv2["id"]}).status_code==404)
+check("active invitation cannot request expired renewal",cust.req("POST","/api/me/support",json={"message":"Uji","invitation_id":inv2["id"]}).status_code==409)
+resolve="/api/admin/support/"+ticket["id"]
+check("support cannot extend a regular ticket",admin.req("PUT",resolve,json={"reply":"test","extension_days":1}).status_code==409)
+check("support reply",admin.req("PUT",resolve,json={"reply":"Selesai","extension_days":0}).status_code==200 and cust.req("GET","/api/me/support").json()["items"][0]["reply"]=="Selesai")
+check("closed ticket cannot be resolved twice",admin.req("PUT",resolve,json={"reply":"test","extension_days":0}).status_code==409)
+check("referral statistics",cust.req("GET","/api/me/referrals").status_code==200)
 check("unpublish removes snapshot", cust.req("POST", f"/api/invitations/{inv2['id']}/unpublish").status_code == 200 and "tidak tersedia" in httpx.get(API + f"/api/render/inv/{slug}").text)
 
 check("unpublish revokes public media",httpx.get(API+media_url).status_code==404)

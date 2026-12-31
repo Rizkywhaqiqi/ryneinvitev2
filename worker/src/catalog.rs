@@ -44,7 +44,7 @@ const THEME_COLS: &str = "t.id, t.slug, t.name, t.description, t.category_code, 
 
 pub async fn catalog(_req: Request, ctx: Ctx) -> Result<Response> {
     let d = db(&ctx.env)?;
-    let mut rows = q_all(&d, &format!("SELECT {} FROM themes t JOIN templates m ON m.id = t.template_id JOIN packages p ON p.code = t.collection JOIN template_versions v ON v.id = t.template_version_id WHERE t.status = 'published' AND v.status = 'approved' ORDER BY t.featured DESC, t.sort, t.created_at", THEME_COLS), &[]).await?;
+    let mut rows = q_all(&d, &format!("SELECT {} FROM themes t JOIN templates m ON m.id = t.template_id JOIN packages p ON p.code = t.collection JOIN template_versions v ON v.id = t.template_version_id WHERE EXISTS(SELECT 1 FROM event_categories c WHERE c.code=t.category_code AND c.active=1) AND t.status = 'published' AND v.status = 'approved' ORDER BY t.featured DESC, t.sort, t.created_at", THEME_COLS), &[]).await?;
     for r in rows.iter_mut() { parse_json_field(r, &["style_tags"]); }
     let mut resp = Response::from_json(&json!({ "items": rows }))?;
     resp.headers_mut().set("cache-control", "public, max-age=60")?;
@@ -54,13 +54,13 @@ pub async fn catalog(_req: Request, ctx: Ctx) -> Result<Response> {
 pub async fn catalog_item(_req: Request, ctx: Ctx) -> Result<Response> {
     let slug = ctx.param("slug").cloned().unwrap_or_default();
     let d = db(&ctx.env)?;
-    let row = q_one(&d, &format!("SELECT {}, v.manifest_json FROM themes t JOIN templates m ON m.id = t.template_id JOIN packages p ON p.code = t.collection JOIN template_versions v ON v.id = t.template_version_id WHERE t.slug = ? AND t.status = 'published' AND v.status = 'approved'", THEME_COLS), &[s(&slug)]).await?;
+    let row = q_one(&d, &format!("SELECT {}, v.manifest_json FROM themes t JOIN templates m ON m.id = t.template_id JOIN packages p ON p.code = t.collection JOIN template_versions v ON v.id = t.template_version_id WHERE EXISTS(SELECT 1 FROM event_categories c WHERE c.code=t.category_code AND c.active=1) AND t.slug = ? AND t.status = 'published' AND v.status = 'approved'", THEME_COLS), &[s(&slug)]).await?;
     let Some(mut r) = row else { return err(404, "Template tidak ditemukan") };
     parse_json_field(&mut r, &["style_tags", "manifest_json"]);
     let m = r["manifest_json"].take();
     r["capabilities"] = m.get("capabilities").cloned().unwrap_or(json!([]));
     r["optional_sections"] = m.get("optional_sections").cloned().unwrap_or(json!([]));
     r.as_object_mut().map(|o| o.remove("manifest_json"));
-    let siblings = q_all(&d, "SELECT slug, name, category_code, thumbnail_url FROM themes WHERE template_id = ? AND status = 'published' AND slug <> ?", &[s(&vs(&r, "template_id")), s(&slug)]).await?;
+    let siblings = q_all(&d, "SELECT slug, name, category_code, thumbnail_url FROM themes WHERE template_id = ? AND status = 'published' AND category_code IN (SELECT code FROM event_categories WHERE active=1) AND template_version_id IN (SELECT id FROM template_versions WHERE status='approved') AND slug <> ?", &[s(&vs(&r, "template_id")), s(&slug)]).await?;
     ok(json!({ "item": r, "variations": siblings }))
 }

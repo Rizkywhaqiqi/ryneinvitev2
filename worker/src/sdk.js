@@ -61,6 +61,11 @@
       if (!tpl) return;
       el.querySelectorAll(":scope > [data-repeat-clone]").forEach(function (c) { c.remove(); });
       var list = resolve(el.getAttribute("data-repeat")) || [];
+      if(el.getAttribute("data-repeat")==="rundown"){
+        list=data.sections && data.sections.rundown===false?[]:list.map(function(row){
+          return Object.assign({},row,{time:[row.time,row.end].filter(Boolean).join(" – "),title:[row.event,row.title,row.description].filter(Boolean).join(" · ")});
+        });
+      }
       var limit = +el.getAttribute("data-limit") || 999;
       list.slice(0, limit).forEach(function (item, idx) {
         var frag = tpl.content.cloneNode(true);

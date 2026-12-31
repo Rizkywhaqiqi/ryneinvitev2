@@ -187,7 +187,7 @@ pub async fn theme_save(mut req: Request, ctx: Ctx) -> Result<Response> {
     let collection = pick("collection");
     if !["essential", "alive", "story"].contains(&collection.as_str()) { return err(400, "Koleksi tidak valid"); }
     let vid = pick("template_version_id");
-    if q_one(&d, "SELECT id FROM template_versions WHERE id = ? AND template_id = ?", &[s(&vid), s(&vs(&cur, "template_id"))]).await?.is_none() { return err(400, "Versi master tidak valid"); }
+    if q_one(&d, "SELECT id FROM template_versions WHERE id = ? AND template_id = ? AND status='approved'", &[s(&vid), s(&vs(&cur, "template_id"))]).await?.is_none() { return err(400, "Versi master tidak valid"); }
     let overrides = b.get("overrides").map(|v| v.to_string()).unwrap_or_else(|| vs(&cur, "overrides_json"));
     let mut demo = b.get("demo").cloned().unwrap_or_else(|| serde_json::from_str(&vs(&cur, "demo_json")).unwrap_or(json!({})));
     if !demo.is_object() { return err(400,"Data pratinjau tidak valid"); }
@@ -200,6 +200,7 @@ pub async fn theme_save(mut req: Request, ctx: Ctx) -> Result<Response> {
     }
     let demo = demo.to_string();
     if demo.len() > 64 * 1024 { return err(413,"Data pratinjau terlalu besar"); }
+    if b.get("style_tags").is_some_and(|v| !v.as_array().is_some_and(|a|a.iter().all(Value::is_string))) || pick("name").trim().is_empty(){return err(400,"Periksa nama dan tag");}
     let tags = b.get("style_tags").map(|v| v.to_string()).unwrap_or_else(|| vs(&cur, "style_tags"));
     if overrides.len() > 64 * 1024 { return err(413, "Konfigurasi terlalu besar"); }
     let featured = b.get("featured").and_then(|v| v.as_bool()).map(|x| x as i64).unwrap_or(vi(&cur, "featured"));
@@ -271,7 +272,7 @@ pub async fn overview(req: Request, ctx: Ctx) -> Result<Response> {
     let ents = one("SELECT SUM(source = 'complimentary') AS complimentary, SUM(status = 'active') AS active, SUM(status = 'pending') AS pending FROM invitation_entitlements").await?;
     let storage = one("SELECT (SELECT COALESCE(SUM(bytes),0) FROM invitation_media) AS media_bytes, (SELECT COALESCE(SUM(total_bytes),0) FROM template_versions) AS template_bytes").await?;
     let promo = crate::catalog::promo_state(&d).await?;
-    ok(json!({ "users": users, "invitations": invs, "orders": orders, "entitlements": ents, "storage": storage, "promotion": promo, "payments_enabled": var(&ctx.env,"DOKU_SANDBOX_ENABLED") == "true" && var(&ctx.env,"ORDERS_ENABLED") != "false" && !var(&ctx.env, "DOKU_CLIENT_ID").is_empty() }))
+    ok(json!({ "users": users, "invitations": invs, "orders": orders, "entitlements": ents, "storage": storage, "promotion": promo, "payments_enabled": crate::orders::checkout_enabled(&ctx.env,false) && crate::doku::configured(&ctx.env), "payment_mode":var(&ctx.env,"DOKU_ENV"), "mail_mode":var(&ctx.env,"BREVO_MODE") }))
 }
 
 pub async fn packages_get(req: Request, ctx: Ctx) -> Result<Response> {
@@ -302,7 +303,12 @@ pub async fn packages_save(mut req: Request, ctx: Ctx) -> Result<Response> {
     }
     for c in b["categories"].as_array().cloned().unwrap_or_default() {
         let code = slugify(&vs(&c, "code"));
-        if code.is_empty() { continue; }
+        if code.is_empty() || code!=vs(&c,"code") || vs(&c,"name").trim().is_empty() || !c["labels_json"].is_object() || !c["sample_json"].is_object()
+            || !c["fields_json"].as_array().is_some_and(|f|f.iter().all(Value::is_string))
+            || !c["labels_json"].as_object().is_some_and(|m|m.values().all(Value::is_string))
+            || crate::customer_data::public_data(&c["sample_json"]).is_err() {
+            return err(400,"Periksa kode, label, kolom, dan contoh data kategori");
+        }
         stmts.push(stmt(&d, "INSERT INTO event_categories (code, name, labels_json, fields_json, sample_json, active, sort) VALUES (?,?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET name = excluded.name, labels_json = excluded.labels_json, fields_json = excluded.fields_json, sample_json = excluded.sample_json, active = excluded.active, sort = excluded.sort",
             &[s(&code), s(&vs(&c, "name")), s(&c["labels_json"].to_string()), s(&c["fields_json"].to_string()), s(&c["sample_json"].to_string()), n(vi(&c, "active")), n(vi(&c, "sort"))])?);
     }
@@ -357,3 +363,11 @@ pub async fn audit_logs(req: Request, ctx: Ctx) -> Result<Response> {
 }
 
 
+
+pub async fn email_queue(req: Request, ctx: Ctx) -> Result<Response> {
+    guard!(require_admin(&req,&ctx.env).await);
+    let items=q_all(&db(&ctx.env)?,"SELECT b.kind,b.status,b.attempts,b.http_status,b.created*1000 AS created_at,o.invoice_number
+        FROM brevo_outbox b LEFT JOIN orders o ON b.kind='paid' AND o.id=substr(b.event_key,6) AND o.user_id=b.user_id
+        ORDER BY b.created DESC LIMIT 250",&[]).await?;
+    ok(json!({"items":items}))
+}

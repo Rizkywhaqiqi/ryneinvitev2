@@ -1,46 +1,150 @@
 import { Link } from "react-router-dom";
-import { CATEGORY_LABEL, rupiah, type CatalogItem, type Pkg, type Promo } from "../lib/api";
-import { apiUrl } from "../lib/api";
+import { Check } from "lucide-react";
+import { useApp } from "../lib/app";
+import {
+  apiUrl,
+  rupiah,
+  type CatalogItem,
+  type Pkg,
+  type Promo,
+} from "../lib/api";
 
 export function PromoBar({ promo }: { promo?: Promo }) {
-  if (!promo) return null;
-  return promo.active ? (
-    <p className="text-sm text-stone" data-testid="promo-remaining">Harga peluncuran berlaku untuk {promo.quota} undangan pertama yang terbayar. <span className="font-semibold text-ink">Tersisa {promo.remaining} dari {promo.quota}.</span></p>
-  ) : <p className="text-sm text-stone" data-testid="promo-ended">Kuota harga peluncuran telah habis. Harga normal berlaku.</p>;
+  return promo?.active ? (
+    <p
+      className="text-center text-sm text-stone mt-5"
+      data-testid="promo-remaining"
+    >
+      {promo.name} · Tersisa {promo.remaining} dari {promo.quota} undangan.
+    </p>
+  ) : null;
 }
-
-export function PackageCards({ packages, promo }: { packages: Pkg[]; promo?: Promo }) {
+export function PackageCards({
+  packages,
+  promo,
+}: {
+  packages: Pkg[];
+  promo?: Promo;
+}) {
   return (
-    <div className="grid gap-5 md:grid-cols-3">
-      {packages.map((p, i) => (
-        <article key={p.code} data-testid={`package-card-${p.code}`} className={`reveal relative flex flex-col p-8 ${p.code === "alive" ? "glass-dark" : "glass"}`} style={{ ["--d" as string]: i }}>
-          <p className={`eyebrow ${p.code === "alive" ? "text-porcelain/60" : ""}`}>{p.description}</p>
-          <h3 className="display mt-3 text-5xl">{p.name}</h3>
-          <div className="mt-8">
-            {p.discount > 0 && <p className="text-sm"><s className="opacity-60" data-testid={`package-normal-${p.code}`}>{rupiah(p.normal_price)}</s> <span className="ml-2 rounded-full bg-ember px-2.5 py-1 text-xs text-white" data-testid={`package-discount-${p.code}`}>Hemat {rupiah(p.discount)}</span></p>}
-            <p className="mt-2 font-display text-[54px] leading-none" data-testid={`package-price-${p.code}`}>{rupiah(p.price)}</p>
-            <p className={`mt-1 text-xs ${p.code === "alive" ? "text-porcelain/60" : "text-stone"}`}>per undangan</p>
-          </div>
-          <ul className="mt-8 grid flex-1 content-start gap-2.5 text-sm">{p.features_json.map((f) => <li key={f} className="border-t border-current/10 pt-2.5 opacity-90">{/QR Guest Pass/i.test(f) ? "QR Guest Pass (dalam pengembangan)" : f}</li>)}</ul>
-          <Link to={`/katalog?paket=${p.code}`} className={`mt-8 ${p.code === "alive" ? "btn-ember" : "btn-primary"}`} data-testid={`package-select-${p.code}`}>Lihat koleksi {p.name}</Link>
-        </article>
-      ))}
-      <div className="md:col-span-3"><PromoBar promo={promo} /></div>
-    </div>
+    <>
+      <div className="grid gap-5 md:grid-cols-3">
+        {packages.map((p) => {
+          const highlight = p.code === "alive";
+          const features = p.features_json.filter(
+            (t) => !/QR Guest Pass|Unggah musik sendiri/i.test(t),
+          );
+          if (p.qr_enabled)
+            features.push(
+              "Check-in QR" +
+                (p.qr_limit != null ? " · " + p.qr_limit + " tamu" : ""),
+            );
+          if (p.music_upload) features.push("Unggah musik sendiri");
+          if (p.active_days)
+            features.push("Masa aktif " + p.active_days + " hari");
+          return (
+            <article
+              key={p.code}
+              data-testid={"package-card-" + p.code}
+              className={
+                "flex flex-col p-6 lg:p-8 " +
+                (highlight ? "glass-dark shadow-lg" : "glass text-ember")
+              }
+            >
+              <h3 className="font-display text-3xl font-semibold">{p.name}</h3>
+              <p className="text-sm mt-2">{p.description}</p>
+              <p
+                className="mt-6 font-display text-[clamp(1.6rem,3vw,2.4rem)] font-semibold"
+                data-testid={"package-price-" + p.code}
+              >
+                {rupiah(p.price)}
+              </p>
+              <p className="text-xs mt-1">
+                {p.discount > 0 && (
+                  <s className="mr-2">{rupiah(p.normal_price)}</s>
+                )}
+                per undangan
+              </p>
+              <ul
+                className={
+                  "my-6 text-sm grid gap-3 " + (highlight ? "" : "text-ink")
+                }
+              >
+                {features.map((f) => (
+                  <li key={f} className="flex gap-2">
+                    <Check className="shrink-0" size={17} />
+                    {f}
+                  </li>
+                ))}
+              </ul>
+              <Link
+                to={"/katalog?paket=" + p.code}
+                className={
+                  "btn mt-auto " +
+                  (highlight
+                    ? "bg-mist text-ember hover:bg-white"
+                    : "btn-ghost")
+                }
+                data-testid={"package-select-" + p.code}
+              >
+                Pilih template
+              </Link>
+            </article>
+          );
+        })}
+      </div>
+      <PromoBar promo={promo} />
+    </>
   );
 }
-
-export function TemplateCard({ item, i = 0 }: { item: CatalogItem; i?: number }) {
+export function TemplateCard({ item }: { item: CatalogItem; i?: number }) {
+  const { config } = useApp();
+  const pkg = config?.packages.find((p) => p.code === item.collection);
+  const cat = config?.categories.find((c) => c.code === item.category_code);
+  const url = "/template/" + item.slug;
   return (
-    <Link to={`/template/${item.slug}`} data-testid={`template-card-${item.slug}`} className="reveal group block" style={{ ["--d" as string]: i }}>
-      <div className="relative overflow-hidden rounded-[26px] bg-mist">
-        <img src={apiUrl(item.thumbnail_url)} alt={item.name} loading="lazy" className="aspect-[3/4] w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]" />
-        <span className="glass absolute left-3 top-3 rounded-full px-3 py-1 text-[11px] font-medium uppercase tracking-[.16em]">{item.collection_name}</span>
+    <article
+      data-testid={"template-card-" + item.slug}
+      className="glass !p-0 flex flex-col overflow-hidden"
+    >
+      <Link className="relative group block overflow-hidden bg-mist" to={url}>
+        <img
+          src={apiUrl(item.thumbnail_url)}
+          loading="lazy"
+          alt={item.name}
+          className="aspect-[5/4] w-full object-cover group-hover:scale-105 transition-transform duration-500"
+        />
+        <span className="absolute top-3 left-3 rounded-full bg-mist px-3 py-1 text-xs text-ember font-semibold">
+          {item.collection_name}
+        </span>
+        <span className="absolute top-3 right-3 bg-white px-2.5 py-1 text-xs rounded-full text-ember">
+          {cat?.name || item.category_code}
+        </span>
+      </Link>
+      <div className="p-4 flex flex-col flex-1">
+        <h3 className="font-display font-semibold text-xl text-ember">
+          <Link to={url}>{item.name}</Link>
+        </h3>
+        <p className="text-xs text-stone mt-2 mb-4">
+          {item.style_tags.join(" · ")}
+        </p>
+        {pkg && (
+          <div className="mt-auto border-t border-mist pt-3 flex items-center justify-between text-xs text-stone">
+            Mulai dari{" "}
+            <strong className="font-display text-lg text-ember">
+              {rupiah(pkg.price)}
+            </strong>
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          <Link to={url + "?preview=1"} className="btn-ghost px-1 text-xs">
+            Pratinjau
+          </Link>
+          <Link to={url} className="btn-primary px-1 text-xs">
+            Lihat detail
+          </Link>
+        </div>
       </div>
-      <div className="mt-4 flex items-start justify-between gap-3">
-        <div><h3 className="font-display text-2xl leading-tight">{item.name}</h3><p className="text-sm text-stone">{CATEGORY_LABEL[item.category_code] || item.category_code} · {item.style_tags.slice(0, 2).join(", ")}</p></div>
-        <span className="mt-1 text-sm text-ember opacity-0 transition-opacity group-hover:opacity-100">Pratinjau</span>
-      </div>
-    </Link>
+    </article>
   );
 }

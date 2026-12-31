@@ -28,7 +28,7 @@ fn replay_response(mut row: Value, package: &str, referral: Option<&str>) -> Res
     ok(row)
 }
 
-fn checkout_enabled(env: &Env, admin: bool) -> bool {
+pub fn checkout_enabled(env: &Env, admin: bool) -> bool {
     let mode = var(env,"ORDERS_ENABLED");
     match mode.as_str() {
         "true" => true,
@@ -128,4 +128,12 @@ pub async fn cancel(req: Request, ctx: Ctx) -> Result<Response> {
     }
     audit(&ctx.env,Some(&u.id),"order.cancel",&id,json!({}),&client_ip(&req)).await;
     ok(json!({"ok":true}))
+}
+
+pub async fn referrals(req: Request, ctx: Ctx) -> Result<Response> {
+    let u=guard!(require_user(&req,&ctx.env).await);
+    let stats=q_one(&db(&ctx.env)?,"SELECT COUNT(*) AS total,COALESCE(SUM(o.status='paid'),0) AS paid
+       FROM orders o JOIN referral_codes r ON o.referral_code=r.code WHERE r.user_id=? AND o.user_id<>r.user_id",
+       &[s(&u.id)]).await?;
+    ok(json!({"stats":stats}))
 }

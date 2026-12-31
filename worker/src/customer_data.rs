@@ -37,7 +37,7 @@ pub fn public_data(value: &Value) -> std::result::Result<Value, &'static str> {
         "headline":"","quote":{"text":"","source":""},"cover":{"photo":""},"background":{"photo":""},
         "hosts":[{"name":"","full_name":"","parents":"","age":"","photo":""}],
         "events":[{"id":"","name":"","date":"","start":"","end":"","timezone":"","venue":{"name":"","address":"","map_url":""}}],
-        "rundown":[{"time":"","title":""}], "gallery":[{"src":"","caption":""}],
+        "rundown":[{"time":"","end":"","title":"","event":"","description":""}], "gallery":[{"src":"","caption":""}],
         "story":[{"year":"","title":"","text":""}],
         "dresscode":{"text":"","colors":[""]},
         "gift":{"accounts":[{"bank":"","number":"","holder":""}],"address":""},
