@@ -1,7 +1,8 @@
 name: Build production bundle
 on:
-  push:
-    branches: [prepare/doku-live-gated]
+  pull_request:
+    branches: [main]
+    paths: ['worker/src/doku.rs', 'worker/wrangler.production.toml']
   workflow_dispatch:
 permissions:
   contents: read

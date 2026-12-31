@@ -11,6 +11,18 @@ const SANDBOX_API: &str = "https://api-sandbox.doku.com/checkout/v1/payment";
 const WEBHOOK: &str = "/api/payments/doku/notification";
 const HOLD: i64 = 8_640_000_000_000_000; // hold promo until provider status is resolved
 struct Config { client: String, key: String, host: String, live: bool }
+fn checkout_options(minutes: i64, live: bool) -> Value {
+    if live {
+        json!({"payment_due_date":minutes,"payment_method_types":["QRIS"]})
+    } else {
+        json!({"payment_due_date":minutes})
+    }
+}
+
+fn consistent_methods(payment: &Value) -> bool {
+    payment.get("payment_method_types").map(|m| m == &json!(["QRIS"])).unwrap_or(true)
+}
+
 fn valid_live_host(host: &str) -> bool {
     let Some(label) = host.strip_suffix(".doku.com") else { return false };
     !label.is_empty() && label.len() <= 63 && !label.contains("sandbox")
@@ -116,7 +128,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     if total <= 0 { return err(409,"Nilai pesanan tidak valid"); }
     let expires = vi(&order,"expires_at");
     let make_body = |minutes: i64| json!({"order":{"amount":total,"currency":"IDR","invoice_number":invoice,"callback_url":format!("{}/dashboard/riwayat",origin),"auto_redirect":true},
-        "payment":{"payment_due_date":minutes}}).to_string();
+        "payment":checkout_options(minutes,c.live)}).to_string();
     let (payment_id, request_id, body, resuming);
     if let Some(p) = q_one(&d,"SELECT id,request_id,amount,status,payment_url,created_at,updated_at,checkout_request_json FROM payments WHERE order_id = ? AND provider = 'doku'",&[s(id)]).await? {
         let url = vs(&p,"payment_url");
@@ -211,7 +223,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     let invoice_ok = response["order"]["invoice_number"].as_str() == Some(invoice.as_str());
     let amount_ok = amount(&response["order"]["amount"]) == Some(total);
     let currency_ok = response["order"].get("currency").map(|v| v.as_str() == Some("IDR")).unwrap_or(true);
-    if !url_ok || !invoice_ok || !amount_ok || !currency_ok {
+    if (c.live && !consistent_methods(&response["payment"])) || !url_ok || !invoice_ok || !amount_ok || !currency_ok {
         // Diagnostic flags only: never log invoice, tokens, provider body or credentials.
         console_warn!("doku.checkout_stage=checkout_fields url_ok={} invoice_ok={} amount_ok={} currency_ok={} amount_is_number={} amount_is_string={} url_mode={}", url_ok, invoice_ok, amount_ok, currency_ok, response["order"]["amount"].is_number(), response["order"]["amount"].is_string(), url_mode);
         return err(502,"Rincian pembayaran DOKU tidak sesuai. Hubungi pengelola.");
@@ -332,6 +344,14 @@ async fn apply_verified_event(env: &Env, event_id: &str, event: &Value) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn production_offers_only_qris() {
+        assert_eq!(checkout_options(15,true),json!({"payment_due_date":15,"payment_method_types":["QRIS"]}));
+        assert_eq!(checkout_options(15,false),json!({"payment_due_date":15}));
+        assert!(!consistent_methods(&json!({"payment_method_types":["QRIS","CREDIT_CARD"]})));
+        assert!(!consistent_methods(&json!({"payment_method_types":[]})));
+        assert!(consistent_methods(&checkout_options(15,true)));
+    }
     #[test]
     fn live_rejects_cross_environment_links() {
         assert!(!valid_live_host("sandbox.doku.com"));
