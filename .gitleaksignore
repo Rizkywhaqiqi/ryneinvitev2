@@ -1,0 +1,3 @@
+# Verified false positive: synthetic token in signed_checkout_url_uses_only_sandbox_routes.
+# Exclude only this immutable historical finding, not the file or the generic rule.
+677fa906498d484a5ecab4584d396358521ffd8c:worker/src/doku.rs:generic-api-key:208
