@@ -39,6 +39,15 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             _ => {}
         }
     }
+    if req.method() != Method::Get && req.method() != Method::Head {
+        if path != "/api/payments/doku/notification" {
+            if let Some(origin) = req.headers().get("origin")? {
+                if origin != req.url()?.origin().ascii_serialization() {
+                    return security_headers(util::fail(403,"Origin permintaan tidak diizinkan"), &path);
+                }
+            }
+        }
+    }
     let router = Router::new()
         .get_async("/api/health", |_, _| async { Response::from_json(&serde_json::json!({ "ok": true, "runtime": "rust-workers" })) })
         .post_async("/api/auth/register", auth::register)
@@ -71,6 +80,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .post_async("/api/orders", orders::create)
         .post_async("/api/orders/:id/pay", orders::pay)
         .post_async("/api/orders/:id/status", orders::check_status)
+        .post_async("/api/orders/:id/cancel", orders::cancel)
         .post_async("/api/payments/doku/notification", doku::notification)
         .get_async("/api/invitations", invitations::list)
         .post_async("/api/invitations", invitations::create)
@@ -112,4 +122,5 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     };
     security_headers(resp, &path)
 }
+
 

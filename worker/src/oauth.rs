@@ -57,11 +57,23 @@ fn finish_error(reason: &str) -> Result<Response> {
 }
 
 pub async fn providers(_req: Request, ctx: Ctx) -> Result<Response> {
-    ok(json!({ "google": config(&ctx.env).is_some() }))
+    ok(json!({ "google": config(&ctx.env).is_some(), "password": var(&ctx.env,"AUTH_GOOGLE_ONLY") != "true" }))
 }
 
 pub async fn start(req: Request, ctx: Ctx) -> Result<Response> {
     let Some(c) = config(&ctx.env) else { return finish_error("unavailable") };
+    // OAuth state is a host-only cookie. Canonicalize an explicitly configured staging
+    // alias *before* setting it so Google returns to the same host.
+    let canonical = var(&ctx.env,"PUBLIC_ORIGIN").trim_end_matches('/').to_string();
+    let request_url = req.url()?;
+    let request_origin = request_url.origin().ascii_serialization();
+    if request_origin != canonical {
+        if request_origin != var(&ctx.env,"RENDER_PARENT_ORIGIN_ALIAS") { return err(403,"Domain login tidak diizinkan"); }
+        let mut target = Url::parse(&format!("{}/api/auth/google/start",canonical)).map_err(|_| Error::RustError("Invalid OAuth origin".into()))?;
+        if let Some(query) = request_url.query() { target.set_query(Some(query)); }
+        return redirect(target.as_str());
+    }
+
     if rate_limited(&ctx.env, &format!("oauth:{}", client_ip(&req))).await { return err(429, "Coba lagi nanti"); }
     let d = db(&ctx.env)?;
     let state = rand_hex(32);
@@ -249,3 +261,4 @@ mod tests {
         }
     }
 }
+

@@ -1,7 +1,7 @@
 import { MusicPicker, type MusicValue } from "../components/MusicLibrary";
 import { FilePick } from "../components/FilePick";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import InvitationFrame from "../components/InvitationFrame";
 import { api, apiUrl, PACKAGE_RANK } from "../lib/api";
@@ -23,6 +23,7 @@ const setPath = (o: any, p: string, v: any) => { const c = structuredClone(o || 
 
 export default function Editor() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { catalog } = useApp();
   const [d, setD] = useState<any>(null);
   const [data, setData] = useState<any>(null);
@@ -74,6 +75,12 @@ export default function Editor() {
       setMsg(ok); await load();
     } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
   };
+  useEffect(() => {
+    if (status === "Tersimpan") return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload",warn);
+    return () => window.removeEventListener("beforeunload",warn);
+  },[status]);
   const upload = async (file: File) => {
     if (d?.invitation?.entitlement_status !== "active") throw new Error("Unggah foto tersedia setelah pembayaran terverifikasi.");
     if (mediaLock.current) throw new Error("Tunggu unggahan sebelumnya selesai.");
@@ -105,7 +112,7 @@ export default function Editor() {
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(380px,520px)_1fr]">
       <div className="h-screen overflow-y-auto border-r border-ink/10 bg-porcelain/80 p-6">
-        <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm text-stone hover:text-ink"><ArrowLeft size={16} />Dasbor</Link>
+        <Link to="/dashboard" onClick={async e => { if (status === "Tersimpan") return; e.preventDefault(); if (!mediaBusy && await save()) navigate("/dashboard"); }} className="inline-flex items-center gap-2 text-sm text-stone hover:text-ink"><ArrowLeft size={16} />Dasbor</Link>
         <fieldset disabled={mediaBusy} className="min-w-0">
         <input className="mt-4 w-full bg-transparent font-display text-4xl outline-none" value={title} onChange={(e) => { latest.current.title = e.target.value; setTitle(e.target.value); setStatus("Belum disimpan"); }} onBlur={() => save()} data-testid="editor-title" />
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -115,7 +122,7 @@ export default function Editor() {
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           <button className="btn-primary py-2.5" disabled={busy} onClick={() => save()} data-testid="editor-save">Simpan</button>
-          <button className="btn-ember py-2.5" disabled={busy || inv.entitlement_status !== "active"} onClick={() => act("publish", "Undangan diterbitkan.")} data-testid="editor-publish">{inv.status === "published" ? "Perbarui terbitan" : "Terbitkan"}</button>
+          <button className="btn-ember py-2.5" disabled={busy || mediaBusy || inv.entitlement_status !== "active"} onClick={() => act("publish", "Undangan diterbitkan.")} data-testid="editor-publish">{inv.status === "published" ? "Perbarui terbitan" : "Terbitkan"}</button>
           {inv.status === "published" && <><button className="btn-ghost py-2.5" disabled={busy} onClick={() => act("unpublish", "Publikasi disembunyikan.")} data-testid="editor-unpublish">Sembunyikan</button><a className="btn-ghost py-2.5" href={`/u/${inv.slug}`} target="_blank" rel="noopener noreferrer" data-testid="editor-open-live">Buka</a></>}
         </div>
         {inv.entitlement_status !== "active" && <p className="mt-3 rounded-2xl bg-ember/10 p-3 text-sm text-ember" data-testid="editor-pending-note">Draf teks dapat disusun. Unggah media, tambah tamu, dan publikasi tersedia setelah pembayaran terverifikasi.</p>}
@@ -195,6 +202,7 @@ function ListEditor({ items, cfg, onChange, upload, testId }: { items: any[]; cf
     </div>
   );
 }
+
 
 
 

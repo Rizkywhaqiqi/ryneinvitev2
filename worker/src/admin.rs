@@ -271,7 +271,7 @@ pub async fn overview(req: Request, ctx: Ctx) -> Result<Response> {
     let ents = one("SELECT SUM(source = 'complimentary') AS complimentary, SUM(status = 'active') AS active, SUM(status = 'pending') AS pending FROM invitation_entitlements").await?;
     let storage = one("SELECT (SELECT COALESCE(SUM(bytes),0) FROM invitation_media) AS media_bytes, (SELECT COALESCE(SUM(total_bytes),0) FROM template_versions) AS template_bytes").await?;
     let promo = crate::catalog::promo_state(&d).await?;
-    ok(json!({ "users": users, "invitations": invs, "orders": orders, "entitlements": ents, "storage": storage, "promotion": promo, "payments_enabled": !var(&ctx.env, "DOKU_CLIENT_ID").is_empty() }))
+    ok(json!({ "users": users, "invitations": invs, "orders": orders, "entitlements": ents, "storage": storage, "promotion": promo, "payments_enabled": var(&ctx.env,"DOKU_SANDBOX_ENABLED") == "true" && var(&ctx.env,"ORDERS_ENABLED") != "false" && !var(&ctx.env, "DOKU_CLIENT_ID").is_empty() }))
 }
 
 pub async fn packages_get(req: Request, ctx: Ctx) -> Result<Response> {
@@ -293,7 +293,7 @@ pub async fn packages_save(mut req: Request, ctx: Ctx) -> Result<Response> {
     let mut stmts = vec![];
     for p in b["packages"].as_array().cloned().unwrap_or_default() {
         let (normal, launch) = (vi(&p, "normal_price"), vi(&p, "launch_price"));
-        if normal <= 0 || launch < 0 || launch > normal { return err(400, "Harga tidak valid: harga peluncuran harus lebih kecil atau sama dengan harga normal"); }
+        if normal <= 0 || launch <= 0 || launch > normal { return err(400, "Harga tidak valid: harga peluncuran harus lebih kecil atau sama dengan harga normal"); }
         stmts.push(stmt(&d, "UPDATE packages SET normal_price = ?, launch_price = ?, guest_limit = ?, qr_enabled = ?, qr_limit = ?, gallery_limit = ?, storage_mb = ?, music_upload = ?, active_days = ?, updated_at = ? WHERE code = ?",
             &[n(normal), n(launch), on(voi(&p, "guest_limit")), n(vi(&p, "qr_enabled")), on(voi(&p, "qr_limit")), on(voi(&p, "gallery_limit")), on(voi(&p, "storage_mb")), n(vi(&p, "music_upload")), on(voi(&p, "active_days")), s(&now), s(&vs(&p, "code"))])?);
     }
@@ -307,7 +307,10 @@ pub async fn packages_save(mut req: Request, ctx: Ctx) -> Result<Response> {
             &[s(&code), s(&vs(&c, "name")), s(&c["labels_json"].to_string()), s(&c["fields_json"].to_string()), s(&c["sample_json"].to_string()), n(vi(&c, "active")), n(vi(&c, "sort"))])?);
     }
     if stmts.is_empty() { return err(400, "Tidak ada perubahan"); }
-    d.batch(stmts).await?;
+    if let Err(e)=d.batch(stmts).await {
+        if e.to_string().contains("promo_quota_committed") { return err(409,"Kuota tidak boleh lebih kecil dari transaksi terbayar dan reservasi aktif"); }
+        return Err(e);
+    }
     audit(&ctx.env, Some(&u.id), "config.update", "packages", b.clone(), &client_ip(&req)).await;
     ok(json!({ "ok": true }))
 }
@@ -352,4 +355,5 @@ pub async fn audit_logs(req: Request, ctx: Ctx) -> Result<Response> {
     let rows = q_all(&db(&ctx.env)?, "SELECT a.*, u.email AS actor_email FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.created_at DESC LIMIT 300", &[]).await?;
     ok(json!({ "items": rows }))
 }
+
 

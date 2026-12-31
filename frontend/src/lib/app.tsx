@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, type CatalogItem, type Pkg, type Promo } from "./api";
 
-export type User = { id: string; email: string; name: string; role: string; referral_code?: string };
+export type User = { id: string; email: string; name: string; role: string; referral_code?: string; phone?: string | null; has_password?: boolean };
 type Config = { packages: Pkg[]; promotion: Promo; categories: { code: string; name: string }[] };
 type Ctx = {
   user: User | null; loading: boolean; config: Config | null; catalog: CatalogItem[];
@@ -31,3 +31,4 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return <AppCtx.Provider value={{ user, loading, config, catalog, refresh, refreshConfig, login, register, logout }}>{children}</AppCtx.Provider>;
 }
 export const useApp = () => useContext(AppCtx);
+

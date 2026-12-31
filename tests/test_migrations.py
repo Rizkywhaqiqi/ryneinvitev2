@@ -51,6 +51,29 @@ class MigrationTests(unittest.TestCase):
         c.execute("UPDATE orders SET expires_at=1 WHERE id='0'")
         c.execute("INSERT INTO orders(id,invoice_number,user_id,status,subtotal,discount_total,total,expires_at,created_at) VALUES('six','six','buyer','pending',79000,0,79000,9999999999999,'now')")
 
+    def test_purchase_snapshot_idempotency_and_safe_cancel(self):
+        c=self.setup_pay()
+        for p in sorted(MIGRATIONS.glob("000[5678]*.sql")): c.executescript(p.read_text())
+        paid_fixture(c, "submitted")
+        old=c.execute("SELECT package_snapshot FROM invitation_entitlements WHERE id='submittede'").fetchone()[0]
+        c.execute("UPDATE packages SET gallery_limit=20 WHERE code='essential'")
+        self.assertEqual(c.execute("SELECT package_snapshot FROM invitation_entitlements WHERE id='submittede'").fetchone()[0],old)
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"provider_attempt_exists"):
+            c.execute("UPDATE orders SET status='cancelled' WHERE id='submitted'")
+        self.assertEqual(c.execute("SELECT status FROM orders WHERE id='submitted'").fetchone()[0],"pending")
+        c.execute("INSERT INTO orders(id,invoice_number,user_id,status,subtotal,discount_total,total,expires_at,created_at,checkout_key) VALUES('new','new','buyer','pending',79000,30000,49000,9999999999999,'now','checkout-test')")
+        c.execute("INSERT INTO order_items VALUES('newi','new','essential',79000,49000,1,30000,49000)")
+        c.execute("INSERT INTO invitation_entitlements(id,user_id,order_item_id,package_code,status,source,created_at) VALUES('newe','buyer','newi','essential','pending','order','now')")
+        c.execute("INSERT INTO promotion_reservations VALUES('newr','launch','newi','reserved',9999999999999,'now')")
+        self.assertEqual(c.execute("SELECT json_extract(package_snapshot,'$.gallery_limit') FROM invitation_entitlements WHERE id='newe'").fetchone()[0],20)
+        with self.assertRaises(sqlite3.IntegrityError):
+            c.execute("INSERT INTO orders(id,invoice_number,user_id,status,subtotal,discount_total,total,expires_at,created_at,checkout_key) VALUES('duplicate','duplicate','buyer','pending',79000,0,79000,9999999999999,'now','checkout-test')")
+        with self.assertRaisesRegex(sqlite3.IntegrityError,"promo_quota_committed"):
+            c.execute("UPDATE promotions SET quota=0 WHERE id='launch'")
+        c.execute("UPDATE orders SET status='cancelled' WHERE id='new'")
+        self.assertEqual(c.execute("SELECT status FROM invitation_entitlements WHERE id='newe'").fetchone()[0],"revoked")
+        self.assertEqual(c.execute("SELECT status FROM promotion_reservations WHERE id='newr'").fetchone()[0],"released")
+
     def test_success_once_and_entitlement(self):
         c=self.setup_pay(); paid_fixture(c)
         c.execute("UPDATE payments SET status='success' WHERE id='op'")
@@ -129,4 +152,5 @@ class MigrationTests(unittest.TestCase):
             c.execute("INSERT INTO music_library VALUES ('dup','test','test',?,1024,'now')",(src,))
 
 if __name__ == "__main__": unittest.main(verbosity=2)
+
 

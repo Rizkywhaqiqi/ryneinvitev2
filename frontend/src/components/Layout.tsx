@@ -1,4 +1,4 @@
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, Navigate, useLocation } from "react-router-dom";
 import { useState, type ReactNode } from "react";
 import { Menu, X } from "lucide-react";
 import { useApp } from "../lib/app";
@@ -23,12 +23,12 @@ export function Nav() {
           {user ? <Link to={user.role === "superadmin" ? "/admin" : "/dashboard"} className="btn-primary py-2.5" data-testid="nav-dashboard-btn">{user.role === "superadmin" ? "Superadmin" : "Dasbor"}</Link>
             : <><Link to="/masuk" className="btn py-2.5 hover:text-ember" data-testid="nav-login-btn">Masuk</Link><Link to="/katalog" className="btn-primary py-2.5" data-testid="nav-cta-btn">Pilih Template</Link></>}
         </div>
-        <button className="md:hidden" onClick={() => setOpen(!open)} aria-label="Menu" data-testid="nav-mobile-toggle">{open ? <X size={22} /> : <Menu size={22} />}</button>
+        <button className="md:hidden" onClick={() => setOpen(!open)} aria-label="Menu" aria-expanded={open} data-testid="nav-mobile-toggle">{open ? <X size={22} /> : <Menu size={22} />}</button>
       </nav>
       {open && (
         <div className="glass mx-auto mt-2 grid max-w-6xl gap-1 p-4 md:hidden" data-testid="nav-mobile-menu">
           {links.map(([to, l]) => <Link key={to} to={to} onClick={() => setOpen(false)} className="rounded-2xl px-4 py-3 hover:bg-white/60">{l}</Link>)}
-          <Link to={user ? "/dashboard" : "/masuk"} onClick={() => setOpen(false)} className="btn-primary mt-2">{user ? "Dasbor" : "Masuk"}</Link>
+          <Link to={user ? (user.role === "superadmin" ? "/admin" : "/dashboard") : "/masuk"} onClick={() => setOpen(false)} className="btn-primary mt-2">{user ? "Dasbor" : "Masuk"}</Link>
         </div>
       )}
     </header>
@@ -55,9 +55,10 @@ export function Shell({ children }: { children: ReactNode }) {
 
 export function RequireAuth({ children, admin }: { children: ReactNode; admin?: boolean }) {
   const { user, loading } = useApp();
-  const nav = useNavigate();
+  const loc = useLocation();
   if (loading) return <div className="p-20 text-center text-stone">Memuat…</div>;
-  if (!user) { setTimeout(() => nav(`/masuk?next=${encodeURIComponent(location.pathname + location.search)}`), 0); return null; }
+  if (!user) return <Navigate replace to={`/masuk?next=${encodeURIComponent(loc.pathname + loc.search)}`} />;
   if (admin && user.role !== "superadmin") return <div className="p-20 text-center" data-testid="access-denied">Akses ditolak.</div>;
   return <>{children}</>;
 }
+
