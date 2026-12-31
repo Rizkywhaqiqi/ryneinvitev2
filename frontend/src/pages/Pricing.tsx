@@ -3,7 +3,8 @@ import { PackageCards } from "../components/Commerce";
 
 const yes = "Termasuk", no = "—";
 export default function Pricing() {
-  const { config } = useApp();
+  const { config,configError,refreshConfig } = useApp();
+  if (!config && configError) return <div className="glass mx-auto mt-12 max-w-md p-6"><p role="alert">{configError}</p><button className="btn-ghost mt-4" onClick={() => refreshConfig().catch(() => {})}>Coba lagi</button></div>;
   if (!config) return <p className="p-24 text-center text-stone">Memuat…</p>;
   const P = config.packages;
   const val = (v: number | null, unit = "") => (v == null ? "Belum ditetapkan" : `${v}${unit}`);
@@ -34,3 +35,4 @@ export default function Pricing() {
     </div>
   );
 }
+

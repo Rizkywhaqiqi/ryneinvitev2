@@ -3,3 +3,24 @@
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+/u/*
+  X-Robots-Tag: noindex, nofollow
+/dashboard*
+  X-Robots-Tag: noindex, nofollow
+/editor/*
+  X-Robots-Tag: noindex, nofollow
+/tamu/*
+  X-Robots-Tag: noindex, nofollow
+/admin*
+  X-Robots-Tag: noindex, nofollow
+/masuk
+  X-Robots-Tag: noindex
+/daftar
+  X-Robots-Tag: noindex
+/checkout
+  X-Robots-Tag: noindex
+https://staging.ryneinvite.my.id/*
+  X-Robots-Tag: noindex
+https://ryneinvite-staging.ryneproject.workers.dev/*
+  X-Robots-Tag: noindex

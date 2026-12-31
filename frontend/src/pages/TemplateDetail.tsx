@@ -7,20 +7,20 @@ import { useApp } from "../lib/app";
 
 export default function TemplateDetail() {
   const { slug } = useParams();
-  const { config } = useApp();
+  const { config,configError,refreshConfig } = useApp();
   const nav = useNavigate();
   const [d, setD] = useState<any>(null);
   const [err, setErr] = useState("");
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
-  useEffect(() => { setD(null); api(`/api/public/catalog/${slug}`).then(setD).catch((e) => setErr(e.message)); }, [slug]);
-  if (err) return <p className="p-24 text-center" data-testid="template-error">{err}</p>;
+  useEffect(() => { let alive = true; setD(null); setErr(""); api(`/api/public/catalog/${encodeURIComponent(slug || "")}`).then(r => { if(alive) setD(r); }).catch(e => { if(alive) setErr(e.message); }); return () => { alive = false; }; }, [slug]);
+  if (err) return <div className="glass mx-auto mt-12 max-w-md p-6"><p role="alert" data-testid="template-error">{err}</p><Link to="/katalog" className="btn-ghost mt-4">Kembali ke katalog</Link></div>;
   if (!d) return <p className="p-24 text-center text-stone">Memuat…</p>;
   const it = d.item;
   const eligible = (config?.packages || []).filter((p) => p.rank >= it.collection_rank);
   return (
     <div className="mx-auto grid max-w-6xl gap-12 px-6 pt-14 lg:grid-cols-[1fr_420px]">
       <div>
-        <div className="mb-4 flex gap-2">
+        <div className="mb-4 flex flex-wrap gap-2">
           <button onClick={() => setDevice("mobile")} className={`chip inline-flex items-center gap-2 ${device === "mobile" ? "chip-on" : "bg-white/50"}`} data-testid="preview-mobile-btn"><Smartphone size={15} />Ponsel</button>
           <button onClick={() => setDevice("desktop")} className={`chip inline-flex items-center gap-2 ${device === "desktop" ? "chip-on" : "bg-white/50"}`} data-testid="preview-desktop-btn"><Monitor size={15} />Desktop</button>
           <a href={apiUrl(`/api/render/theme/${it.slug}`)} target="_blank" rel="noopener noreferrer" className="chip ml-auto bg-white/50 hover:bg-white" data-testid="preview-fullscreen-link">Layar penuh</a>
@@ -31,12 +31,13 @@ export default function TemplateDetail() {
       </div>
       <aside className="lg:sticky lg:top-28 lg:self-start">
         <p className="eyebrow">{CATEGORY_LABEL[it.category_code]} · Koleksi {it.collection_name}</p>
-        <h1 className="display mt-4 text-6xl" data-testid="template-name">{it.name}</h1>
+        <h1 className="display mt-4 text-5xl sm:text-6xl" data-testid="template-name">{it.name}</h1>
         <p className="mt-5 text-stone">{it.description}</p>
         <div className="mt-6 flex flex-wrap gap-2">{it.style_tags.map((t: string) => <span key={t} className="chip bg-white/50 text-xs">{t}</span>)}</div>
         <div className="glass mt-8 p-6">
           <p className="text-sm text-stone">Dapat digunakan dengan paket:</p>
           <div className="mt-4 grid gap-2">
+            {!config && (configError ? <><p role="alert" className="text-sm">{configError}</p><button className="btn-ghost" onClick={() => refreshConfig().catch(() => {})}>Muat ulang harga</button></> : <p role="status" className="text-sm text-stone">Memuat harga…</p>)}
             {eligible.map((p) => (
               <button key={p.code} onClick={() => nav(`/checkout?paket=${p.code}&template=${it.slug}`)} data-testid={`buy-${p.code}`} className="flex items-center justify-between rounded-2xl border border-ink/10 bg-white/60 px-4 py-3 text-left transition-colors hover:border-ember">
                 <span><b className="font-semibold">{p.name}</b><span className="ml-2 text-xs text-stone">{p.description}</span></span>
@@ -50,3 +51,4 @@ export default function TemplateDetail() {
     </div>
   );
 }
+
