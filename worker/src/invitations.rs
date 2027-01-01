@@ -29,7 +29,11 @@ pub async fn entitlements(req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn list(req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
-    let rows = q_all(&db(&ctx.env)?, "SELECT i.id, i.slug, i.title, i.category_code, i.status, i.active_until, i.published_at, i.published_revision, i.updated_at, e.package_code, e.status AS entitlement_status, t.name AS theme_name, t.slug AS theme_slug, t.thumbnail_url, (SELECT COUNT(*) FROM guests g WHERE g.invitation_id = i.id) AS guest_count,
+    let rows = q_all(&db(&ctx.env)?, "SELECT i.id, i.slug, i.title, i.category_code, i.status, i.active_until, i.published_at, i.published_revision, i.updated_at, e.package_code, e.status AS entitlement_status, t.name AS theme_name, t.slug AS theme_slug, t.thumbnail_url,
+        (SELECT '/api/pub/' || m.r2_key FROM invitation_media m
+         WHERE m.invitation_id=i.id AND m.user_id=i.owner_id AND m.kind='image'
+           AND '/api/pub/' || m.r2_key = json_extract(i.data_json,'$.cover.photo') LIMIT 1) AS cover_url,
+        (SELECT COUNT(*) FROM guests g WHERE g.invitation_id = i.id) AS guest_count,
         (SELECT COUNT(*) FROM guest_wishes w WHERE w.invitation_id=i.id) AS wish_count,
         (SELECT COALESCE(SUM(r.pax),0) FROM rsvp r WHERE r.invitation_id=i.id AND r.attendance='hadir') AS attending,
         (SELECT COUNT(*) FROM checkins c WHERE c.invitation_id=i.id) AS checkin_count,
@@ -75,6 +79,12 @@ pub async fn detail(req: Request, ctx: Ctx) -> Result<Response> {
     let d = db(&ctx.env)?;
     let Some(mut inv) = owned(&d, &u, &id).await? else { return err(404, "Undangan tidak ditemukan") };
     parse_json_field(&mut inv, &["data_json"]);
+    // A saved draft and the last published snapshot may have different covers.
+    if vs(&inv, "status") == "published" {
+        if let Ok(Some(snap)) = crate::runtime::read_snapshot(&ctx.env, &inv).await {
+            inv["published_cover"] = json!(vs(&snap["payload"]["data"]["cover"], "photo"));
+        }
+    }
     let theme = q_one(&d, "SELECT t.slug, t.name, t.collection, t.category_code, v.manifest_json FROM themes t JOIN template_versions v ON v.id = t.template_version_id WHERE t.id = ?", &[s(&vs(&inv, "theme_id"))]).await?.unwrap_or(json!({}));
     let manifest: Value = serde_json::from_str(&vs(&theme, "manifest_json")).unwrap_or(json!({}));
     let (labels, _) = crate::runtime::category_sample(&d, &vs(&inv, "category_code")).await?;

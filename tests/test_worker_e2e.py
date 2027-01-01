@@ -134,6 +134,20 @@ check("snapshot excludes private data", email not in html.text and "password" no
 check("only referenced published media accessible",httpx.get(API+media_url).status_code==200)
 unused = cust.req("POST",f"/api/invitations/{inv2['id']}/media",content=png).json()["url"]
 check("unreferenced upload remains private even for published invitation",httpx.get(API+unused).status_code==404)
+# Draft changes affect the owner card immediately, never public metadata.
+def owner_card():
+    return next(item for item in cust.req("GET","/api/invitations").json()["items"] if item["id"]==inv2["id"])
+check("dashboard uses customer cover",owner_card()["cover_url"]==media_url)
+updated={**data,"cover":{"photo":unused}}
+item_url=f"/api/invitations/{inv2['id']}"
+check("replace cover in draft",cust.req("PUT",item_url,json={"data":updated}).status_code==200)
+check("owner sees saved draft image",owner_card()["cover_url"]==unused and cust.req("GET",unused).status_code==200)
+check("editor identifies last published cover",cust.req("GET",item_url).json()["invitation"]["published_cover"]==media_url)
+check("draft image stays private",unused not in httpx.get(share_url).text and httpx.get(API+unused).status_code==404)
+updated_pub=cust.req("POST",item_url+"/publish").json()
+updated_card=httpx.get(API+f"/u/{slug}?v={updated_pub['revision']}").text
+check("republished cover replaces social image",f'property="og:image" content="{API}{unused}"' in updated_card and media_url not in updated_card)
+check("restore original cover",cust.req("PUT",item_url,json={"data":data}).status_code==200 and cust.req("POST",item_url+"/publish").status_code==200)
 g = cust.req("POST", f"/api/invitations/{inv2['id']}/guests", json={"name": "Tamu Satu", "phone": "0812"}).json()
 check("guest token unguessable (96-bit)", len(g["token"]) == 24)
 pg = httpx.get(API + f"/api/public/inv/{slug}/guest?to={g['token']}").json()
