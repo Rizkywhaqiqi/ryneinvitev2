@@ -54,6 +54,10 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
         return err(400,"Identitas checkout tidak valid");
     }
     if service.is_empty() && body.invitation_id.is_some(){return err(400,"Pilih layanan tambahan")}
+    // Free unsubmitted reservations only. Provider attempts require reconciliation.
+    if coupon.is_some() || !service.is_empty(){
+        exec(&d,"UPDATE orders SET status='cancelled' WHERE id IN (SELECT o.id FROM orders o WHERE o.status='pending' AND o.expires_at<=? AND (o.coupon_code=? OR (o.user_id=? AND o.kind='upgrade')) AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id) ORDER BY o.expires_at LIMIT 50)",&[n(now_ms()),os(coupon.as_deref()),s(&u.id)]).await?;
+    }
     let pending = q_one(&d, "SELECT COUNT(*) AS c FROM orders WHERE user_id = ? AND status = 'pending' AND expires_at > ?", &[s(&u.id), n(now_ms())]).await?.map(|r| vi(&r, "c")).unwrap_or(0);
     let referral = match body.referral_code.as_deref().map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty()) {
         Some(code) => match q_one(&d, "SELECT user_id FROM referral_codes WHERE code = ?", &[s(&code)]).await? {

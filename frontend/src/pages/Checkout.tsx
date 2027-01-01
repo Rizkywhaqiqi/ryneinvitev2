@@ -10,7 +10,7 @@ export default function Checkout() {
   const template = sp.get("template") || "";
   const [quote, setQuote] = useState<any>(null);
   const [referral, setReferral] = useState(
-    localStorage.getItem("ri_ref") || "",
+    user?.referred_by || localStorage.getItem("ri_ref") || "",
   );
   const [order, setOrder] = useState<any>(null);
   const [msg, setMsg] = useState("");
@@ -35,7 +35,7 @@ export default function Checkout() {
     return () => {
       alive = false;
     };
-  }, [pkg]);
+  }, [pkg, template]);
   const resetCheckout = () => {
     sessionStorage.removeItem(keySlot);
     setOrder(null);
@@ -96,11 +96,38 @@ export default function Checkout() {
       <div className="glass mt-8 p-5 sm:p-8">
         {quote && (
           <div data-testid="checkout-summary">
+            <ol
+              aria-label="Tahapan pemesanan"
+              className="mb-6 grid grid-cols-3 gap-1 text-xs"
+            >
+              {["Pilih desain", "Tinjau pesanan", "Pembayaran"].map((v, i) => (
+                <li
+                  key={v}
+                  className={
+                    "border-t-2 pt-2 " +
+                    (i <= (order ? 2 : 1)
+                      ? "border-ember text-ember font-semibold"
+                      : "border-mist text-stone")
+                  }
+                >
+                  {i + 1}. {v}
+                </li>
+              ))}
+            </ol>
             <p className="eyebrow">Paket</p>
             <p className="mt-2 font-display text-4xl">{quote.name}</p>
             {template && (
               <p className="mt-1 text-sm text-stone">
                 Template pilihan: {chosen?.name || template}
+              </p>
+            )}
+            {tier && (
+              <p className="text-sm mt-3 text-stone">
+                {tier.active_days ?? 180} hari sejak terbit ·{" "}
+                {tier.guest_limit ?? 1000} tamu ·{" "}
+                {tier.qr_enabled
+                  ? (tier.qr_limit ?? 10000) + " tiket QR"
+                  : "Tanpa tiket QR"}
               </p>
             )}
             <dl className="mt-8 grid gap-3 text-sm">

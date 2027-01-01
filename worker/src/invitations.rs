@@ -186,14 +186,17 @@ pub async fn remove(req: Request, ctx: Ctx) -> Result<Response> {
     let id = ctx.param("id").cloned().unwrap_or_default();
     let d = db(&ctx.env)?;
     let Some(inv) = owned(&d, &u, &id).await? else { return err(404, "Undangan tidak ditemukan") };
+    let changed=exec(&d,"UPDATE invitations SET deleted_at=? WHERE id=? AND deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM service_sales x JOIN orders o ON o.id=x.order_id WHERE x.invitation_id=invitations.id AND o.status='pending')",&[s(&now_iso()),s(&id)]).await?;
+    if changed==0{return err(409,"Selesaikan atau batalkan pesanan tambahan sebelum menghapus undangan.")}
     unpublish_inner(&ctx.env, &d, &id, &vs(&inv, "slug"), "unpublished").await?;
-    exec(&d, "UPDATE invitations SET deleted_at = ? WHERE id = ?", &[s(&now_iso()), s(&id)]).await?;
     let media = q_all(&d,"SELECT r2_key FROM invitation_media WHERE invitation_id=?",&[s(&id)]).await?;
     for row in media {
         let key=vs(&row,"r2_key");
         let private=ctx.env.bucket("PRIVATE")?.delete(&key).await;
         let legacy=ctx.env.bucket("PUBLIC")?.delete(&key).await;
-        if private.is_ok() && legacy.is_ok() { exec(&d,"DELETE FROM invitation_media WHERE r2_key=?",&[s(&key)]).await?; }
+        if private.is_ok() && legacy.is_ok() {
+            d.batch(vec![stmt(&d,"DELETE FROM invitation_media WHERE r2_key=?",&[s(&key)])?,stmt(&d,"DELETE FROM media_cleanup WHERE key=?",&[s(&key)])?]).await?;
+        }
     }
     audit(&ctx.env, Some(&u.id), "invitation.delete", &id, json!({}), &client_ip(&req)).await;
     ok(json!({ "ok": true }))

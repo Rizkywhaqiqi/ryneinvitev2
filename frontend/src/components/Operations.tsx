@@ -26,7 +26,12 @@ export function Extra({ inv, offers }: { inv: any; offers: any[] }) {
     <>
       {offers
         .filter((o) =>
-          o.service === "qr" ? !!inv.qr_enabled && !expired && (inv.qr_limit ?? 10000)+o.quantity<=Math.min(10000,inv.guest_limit??1000) : expired,
+          o.service === "qr"
+            ? !!inv.qr_enabled &&
+              !expired &&
+              (inv.qr_limit ?? 10000) + o.quantity <=
+                Math.min(10000, inv.guest_limit ?? 1000)
+            : expired,
         )
         .map((o) => (
           <button
@@ -209,6 +214,7 @@ export function Operations() {
   return (
     <div className="space-y-5">
       <h2 className="font-display text-4xl">Penjualan & mitra</h2>
+      {d.cleanup>0&&<button className="btn-ghost" disabled={busy} onClick={()=>send({action:"cleanup"})}>Ulangi penghapusan media tertunda ({d.cleanup})</button>}
       <p className="text-stone">
         Perubahan berlaku untuk pesanan baru. Tarif dan penawaran hanya aktif
         setelah disimpan.
@@ -227,7 +233,7 @@ export function Operations() {
                 [
                   "Satu kali per akun. Dihitung dari harga normal tanpa promo atau referral.",
                   "Masukkan email akun. Nilai 0 menonaktifkan komisi baru.",
-                  "Perpanjangan untuk undangan kedaluwarsa. Tambahan QR khusus paket dengan QR.",
+                  "Perpanjangan untuk undangan kedaluwarsa. Tambahan QR hanya tersedia jika kuota akhir tidak melebihi kapasitas tamu.",
                 ][i]
               }
             </p>

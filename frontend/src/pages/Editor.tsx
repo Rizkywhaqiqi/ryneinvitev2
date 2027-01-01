@@ -312,6 +312,7 @@ export default function Editor() {
       .filter((k) => fields.includes(k.split(".")[0]) || k === "hosts")
       .map((k) => d.labels?.[k] || LISTS[k].label),
     ...(d.theme.background_photo ? ["Latar belakang undangan"] : []),
+    ...(fields.includes("gift") ? ["Kirim hadiah"] : []),
     "Dress code",
     "RSVP & musik",
     "Bagian opsional",

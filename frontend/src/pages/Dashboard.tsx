@@ -217,11 +217,19 @@ function MyInvitations() {
               className="glass grid grid-cols-[auto_1fr] min-w-0 gap-4 p-4 sm:p-6"
               data-testid={`invitation-card-${i.id}`}
             >
-              <img
-                src={apiUrl(i.thumbnail_url)}
-                alt=""
-                className="h-32 w-20 shrink-0 sm:h-40 sm:w-28 rounded-2xl object-cover"
-              />
+              <div className="relative h-32 w-20 sm:h-40 sm:w-28 overflow-hidden rounded-2xl bg-mist grid place-items-center">
+                <span className="font-display text-4xl text-ember">
+                  {i.title?.[0]}
+                </span>
+                {i.thumbnail_url && (
+                  <img
+                    onError={(e) => (e.currentTarget.hidden = true)}
+                    src={apiUrl(i.thumbnail_url)}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                )}
+              </div>
               <div className="min-w-0 flex-1">
                 <p className="eyebrow">
                   {config?.categories.find((c) => c.code === i.category_code)
@@ -256,28 +264,41 @@ function MyInvitations() {
                     ? "Berlaku hingga " + dateID(i.active_until)
                     : "Masa aktif dimulai saat terbit"}
                 </p>
-                <p className="mt-3 text-sm">
-                  {i.guest_count} tamu · {i.attending} hadir · {i.wish_count}{" "}
-                  ucapan
-                  <br />
-                  {i.checkin_count} check-in{" "}
-                  {i.qr_enabled
-                    ? "dari " + (i.qr_limit ?? 10000) + " tiket"
-                    : ""}{" "}
-                  · {i.guest_count} dari {i.guest_limit ?? 1000} tamu
-                  <br />
+                <p className="mt-2 text-xs text-stone">
                   Diperbarui {dateID(i.updated_at)}
-                  {i.published_at && (
-                    <>
-                      {" "}
-                      · Terbit pertama {dateID(i.published_at)} · Revisi{" "}
-                      {i.published_revision}
-                    </>
-                  )}
                 </p>
               </div>
+              <dl className="col-span-2 grid grid-cols-3 gap-2 rounded-xl bg-porcelain py-3 text-center">
+                {[
+                  ["Tamu", i.guest_count],
+                  ["Hadir", i.attending],
+                  ["Ucapan", i.wish_count],
+                ].map(([label, count]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-stone">{label}</dt>
+                    <dd className="text-xl font-semibold tabular-nums">
+                      {count}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {i.qr_enabled === 1 && (
+                <div className="col-span-2 grid gap-2">
+                  <div className="flex justify-between text-xs">
+                    <b>Check-in</b>
+                    <span>
+                      {i.checkin_count} / {i.qr_limit ?? 10000} tiket
+                    </span>
+                  </div>
+                  <progress
+                    aria-label="Tiket dipindai"
+                    className="w-full h-2"
+                    value={i.checkin_count}
+                    max={Math.max(1, i.qr_limit ?? 10000)}
+                  />
+                </div>
+              )}
               <div className="col-span-2 flex flex-wrap gap-2 items-center border-t pt-4 text-sm">
-                <Extra inv={i} offers={offers} />
                 {i.entitlement_status !== "revoked" && (
                   <Link
                     to={`/editor/${i.id}`}
@@ -320,10 +341,19 @@ function MyInvitations() {
                     Bagikan
                   </a>
                 )}
+                <Extra inv={i} offers={offers} />
                 <details className="w-full">
                   <summary className="cursor-pointer text-xs text-stone py-2">
-                    Opsi lainnya
+                    Detail & opsi lainnya
                   </summary>
+                  <p className="text-xs text-stone">
+                    Kapasitas {i.guest_limit ?? 1000} tamu{" "}
+                    {i.published_at &&
+                      "· Terbit pertama " +
+                        dateID(i.published_at) +
+                        " · Revisi " +
+                        i.published_revision}
+                  </p>
                   <button
                     className="text-ember py-2 underline"
                     disabled={!!busy}

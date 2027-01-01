@@ -78,3 +78,9 @@ BEGIN
  WHERE o.id=NEW.order_id AND i.id=NEW.invitation_id AND i.deleted_at IS NULL AND (p.service<>'renew' OR i.active_until<=unixepoch()*1000))
  THEN RAISE(ABORT,'service_unavailable') END;
 END;
+CREATE TRIGGER service_no_second_invitation BEFORE UPDATE OF invitation_id ON invitation_entitlements
+WHEN NEW.invitation_id IS NOT NULL AND EXISTS(SELECT 1 FROM order_items i JOIN service_sales x ON x.order_id=i.order_id WHERE i.id=NEW.order_item_id)
+BEGIN SELECT RAISE(ABORT,'service_not_invitation'); END;
+CREATE TRIGGER avoid_double_renewal BEFORE UPDATE OF resolved_at ON support_requests
+WHEN NEW.extension_days>0 AND EXISTS(SELECT 1 FROM service_sales x JOIN orders o ON o.id=x.order_id WHERE x.invitation_id=NEW.invitation_id AND x.service='renew' AND o.status='pending')
+BEGIN SELECT RAISE(ABORT,'invalid_extension'); END;

@@ -27,7 +27,10 @@ export default function Admin() {
     <div className="mx-auto max-w-6xl px-6 pt-12">
       <p className="eyebrow">Superadmin</p>
       <h1 className="display mt-2 text-6xl">Operasional</h1>
-      <nav className="mt-8 flex gap-1 overflow-x-auto pb-2">
+      <nav
+        className="mt-8 flex gap-1 overflow-x-auto pb-2"
+        aria-label="Modul admin"
+      >
         {tabs.map(([to, l]) => (
           <NavLink
             ref={(el) => {
@@ -82,6 +85,8 @@ export default function Admin() {
                 path="/api/admin/orders"
                 cols={[
                   ["invoice_number", "Invoice"],
+                  ["service", "Layanan"],
+                  ["coupon_code", "Kupon"],
                   ["email", "Pelanggan"],
                   ["package_code", "Paket"],
                   ["promo_applied", "Promo (1 = ya)"],

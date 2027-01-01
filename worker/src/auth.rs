@@ -219,8 +219,8 @@ pub async fn me(req: Request, ctx: Ctx) -> Result<Response> {
         Some(u) => {
             let d = db(&ctx.env)?;
             let code = q_one(&d, "SELECT code FROM referral_codes WHERE user_id = ?", &[s(&u.id)]).await?.map(|r| vs(&r, "code"));
-            let profile = q_one(&d,"SELECT phone, password_hash LIKE 'pbkdf2_sha256$%' AS has_password FROM users WHERE id=?",&[s(&u.id)]).await?.unwrap_or(Value::Null);
-            ok(json!({ "user": { "id": u.id, "email": u.email, "name": u.name, "role": u.role, "referral_code": code, "phone": profile["phone"], "has_password": vi(&profile,"has_password")==1 }, "csrf": u.csrf }))
+            let profile = q_one(&d,"SELECT phone,referred_by, password_hash LIKE 'pbkdf2_sha256$%' AS has_password FROM users WHERE id=?",&[s(&u.id)]).await?.unwrap_or(Value::Null);
+            ok(json!({ "user": { "id": u.id, "email": u.email, "name": u.name, "role": u.role, "referral_code": code,"referred_by":profile["referred_by"], "phone": profile["phone"], "has_password": vi(&profile,"has_password")==1 }, "csrf": u.csrf }))
         }
         None => ok(json!({ "user": null })),
     }

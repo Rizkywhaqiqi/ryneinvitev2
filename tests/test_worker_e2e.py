@@ -156,6 +156,32 @@ check("check-in ownership",other.req("POST",base+"/checkin",json=qr).status_code
 check("invalid pass",cust.req("POST",base+"/checkin",json={"pass":"a"*32}).status_code==404)
 check("valid check-in",cust.req("POST",base+"/checkin",json=qr).status_code==200)
 check("check-in replay blocked",cust.req("POST",base+"/checkin",json=qr).status_code==409)
+# Exercise the real HTTP handlers, using only the disposable local worker.
+def manage(actor, action, **fields):
+    return actor.req("POST",base+"/manage",json={"action":action, **fields})
+staff = other.req("GET","/api/auth/me").json()["user"]
+check("only owner can manage staff",manage(other,"grant",email=staff["email"]).status_code==404)
+check("owner can delegate",manage(cust,"grant",email=staff["email"]).status_code==200)
+check("delegation scoped to scanner",other.req("GET",base+"/guests").status_code==404)
+check("assigned events",any(t["id"]==inv2["id"] for t in other.req("GET","/api/me/assignments").json()["items"]))
+scanned=next(row for row in cust.req("GET",base+"/guests").json()["items"] if row["id"]==g["id"])
+check("correction requires exact receipt",manage(cust,"undo",id=g["id"],receipt="stale").status_code==409)
+check("correct admission",manage(cust,"undo",id=g["id"],receipt=scanned["receipt"]).status_code==200)
+check("delegated scan",other.req("POST",base+"/checkin",json=qr).status_code==200)
+check("revoke scanner",manage(cust,"revoke",id=staff["id"]).status_code==200 and other.req("POST",base+"/checkin",json=qr).status_code==404)
+batch=[{"name":"Batch guest","pax":2}]
+check("batch valid",manage(cust,"import",rows=batch).status_code==200)
+check("batch replay rejected",manage(cust,"import",rows=batch).status_code==409)
+guest_row=next(row for row in cust.req("GET",base+"/guests").json()["items"] if row["name"]=="Batch guest")
+check("edit guest",manage(cust,"edit",id=guest_row["id"],name="Edited",pax=3).status_code==200)
+check("no overdraw",cust.req("POST","/api/me/withdraw",json={"amount":100,"account":"123456","bank":"Example","holder":"Demo"}).status_code==409)
+check("no access to partner controls",cust.req("GET","/api/admin/commerce").status_code==403)
+check("admin creates coupon",admin.req("POST","/api/admin/commerce",json={"action":"coupon","key":"OPS90","value":90,"quantity":1}).status_code==200)
+check("empty catalog selection rejected",cust.req("POST","/api/orders",json={"package_code":"essential","theme_slug":"not-a-real-theme"}).status_code==409)
+discounted=other.req("POST","/api/orders",json={"package_code":"essential","coupon_code":"OPS90"}).json()
+check("coupon price verified",discounted.get("total",0)>0 and discounted["total"]*10==discounted["normal_price"])
+if discounted.get("id"):
+    check("release reservation",other.req("POST","/api/orders/"+discounted["id"]+"/cancel").status_code==200)
 check("mail queue is admin only",cust.req("GET","/api/admin/emails").status_code==403 and admin.req("GET","/api/admin/emails").status_code==200)
 ticket=cust.req("POST","/api/me/support",json={"message":"Pertanyaan uji"}).json()
 check("support ticket created",bool(ticket.get("id")))
@@ -259,7 +285,3 @@ ok = sum(1 for r in results if r[1]); print(f"\n{ok}/{len(results)} passed")
 report=pathlib.Path(os.environ.get("RYNE_TEST_REPORT","test_reports/worker_e2e.json")); report.parent.mkdir(parents=True,exist_ok=True)
 report.write_text(json.dumps([{"test": n, "passed": p, "info": str(i)} for n, p, i in results],indent=2))
 raise SystemExit(0 if ok == len(results) else 1)
-
-
-
-

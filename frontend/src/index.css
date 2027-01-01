@@ -518,3 +518,24 @@ input[type="file"] {
     flex: none;
   }
 }
+
+/* Event and operations workspaces */
+.work progress {
+  appearance: none;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--sand);
+}
+.work progress::-webkit-progress-bar { background: var(--sand); }
+.work progress::-webkit-progress-value { background: var(--wine); }
+.work progress::-moz-progress-bar { background: var(--wine); }
+.work nav { scrollbar-width: thin; scrollbar-color: var(--sand) transparent; }
+.work details > summary { cursor: pointer; }
+.work details[open] > summary { color: var(--wine); }
+.work dialog::backdrop { background: rgb(45 15 28 / 50%); }
+.work dialog { color: var(--ink); max-height: 85dvh; overflow-y: auto; }
+.work .stats strong { font-variant-numeric: tabular-nums; }
+@media (min-width: 768px) {
+  .work nav[aria-label="Modul admin"] { flex-wrap: wrap; }
+}

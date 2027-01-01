@@ -106,7 +106,7 @@ const PAGES: Record<string, { title: string; body: [string, string][] }> = {
       ],
       [
         "Status",
-        "Pencatatan referral sudah aktif. Perhitungan komisi, saldo, dan penarikan belum tersedia.",
+        "Lihat persentase komisi di Dasbor → Referral. Untuk mitra aktif, komisi dihitung dari pembayaran bersih dengan kode referral yang valid. Saldo ditahan saat pencairan diajukan dan dikembalikan jika permintaan ditolak.",
       ],
     ],
   },

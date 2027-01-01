@@ -30,7 +30,7 @@ function Pass({
     <>
       <button
         type="button"
-        className="btn-primary fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] shadow-md"
+        className="btn-primary fixed right-4 bottom-[max(5rem,env(safe-area-inset-bottom))] shadow-md"
         onClick={() => dialog.current?.showModal()}
       >
         Tiket QR
