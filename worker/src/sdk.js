@@ -8,7 +8,23 @@
   var pending = {};
   var seq = 0;
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var lowPower = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 2;
+  // Legacy masters use lowPower as a hard stop for all motion. CPU and
+  // memory hints cannot tell us whether the visitor wants reduced motion.
+  var lowPower = false;
+  function installMotionPolicy() {
+    var root = document.documentElement;
+    var style = document.createElement("style");
+    style.textContent =
+      "html.ryne-hidden,html.ryne-hidden *,html.ryne-hidden *::before,html.ryne-hidden *::after{animation-play-state:paused!important}" +
+      "@media(prefers-reduced-motion:reduce){html.ryne-reduced *,html.ryne-reduced *::before,html.ryne-reduced *::after{animation:none!important;transition:none!important}}";
+    document.head.appendChild(style);
+    function syncVisibility() {
+      if (document.hidden) root.classList.add("ryne-hidden");
+      else root.classList.remove("ryne-hidden");
+    }
+    document.addEventListener("visibilitychange", syncVisibility);
+    syncVisibility();
+  }
   var ACTIONS = ["schedule.open", "location.open", "gift.open", "gift.copy", "rsvp.submit", "wish.submit", "wishes.list", "guestpass.get"];
 
   function get(obj, path) {
@@ -260,7 +276,7 @@
   window.Ryne = Ryne;
   document.addEventListener("DOMContentLoaded", function () {
     if (Ryne.reducedMotion) document.documentElement.classList.add("ryne-reduced");
-    if (Ryne.lowPower) document.documentElement.classList.add("ryne-lowpower");
+    installMotionPolicy();
     // Remove the decorative stock-photo interlude from existing Serat master ZIPs only.
     if (boot.master === "serat") document.querySelectorAll('figure.interlude[data-ryne-slot="interlude-art"]').forEach(function (el) { el.remove(); });
     applyTheme(Ryne.theme, Ryne.assets);
