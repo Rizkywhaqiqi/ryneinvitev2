@@ -205,8 +205,18 @@ function MyInvitations() {
               data-testid={`invitation-card-${i.id}`}
             >
               <img
-                src={apiUrl(i.thumbnail_url)}
-                alt=""
+                src={apiUrl(i.cover_url || i.thumbnail_url)}
+                alt={`Sampul ${i.title}`}
+                loading="lazy"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (
+                    i.cover_url &&
+                    img.getAttribute("src") === apiUrl(i.cover_url)
+                  ) {
+                    img.src = apiUrl(i.thumbnail_url);
+                  }
+                }}
                 className="h-32 w-20 shrink-0 sm:h-40 sm:w-28 rounded-2xl object-cover"
               />
               <div className="min-w-0 flex-1">

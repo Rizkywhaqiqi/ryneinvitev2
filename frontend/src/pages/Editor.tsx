@@ -423,7 +423,7 @@ export default function Editor() {
                 </button>
                 <a
                   className="btn-ghost py-2.5"
-                  href={`/u/${inv.slug}`}
+                  href={`/u/${inv.slug}?v=${inv.published_revision || 1}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="editor-open-live"
@@ -453,6 +453,14 @@ export default function Editor() {
 
           {expired ? (
             <p role="alert">Masa aktif berakhir.</p>
+          ) : inv.status === "published" &&
+            typeof inv.published_cover === "string" &&
+            (get(data, "cover.photo") || "") !== inv.published_cover ? (
+            <p className="mt-3 text-sm text-ember" role="status">
+              Sampul di dasbor berbeda dari yang dibagikan. Pilih Perbarui
+              terbitan untuk menerbitkan semua perubahan draf, lalu bagikan
+              tautan baru dari dasbor.
+            </p>
           ) : (
             republish &&
             inv.status === "published" && (
@@ -779,7 +787,9 @@ export default function Editor() {
                       {fields.includes("gallery") && (
                         <button
                           className="chip"
-                          disabled={data.gallery?.some((g: any) => g.src === url)}
+                          disabled={data.gallery?.some(
+                            (g: any) => g.src === url,
+                          )}
                           onClick={() =>
                             change(
                               setPath(data, "gallery", [
