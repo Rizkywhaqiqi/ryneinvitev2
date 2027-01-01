@@ -1,4 +1,5 @@
 import { Assignments } from "../components/GuestTools";
+import { Wallet, Extra, useOffers } from "../components/Operations";
 import Support from "../components/Support";
 import { useEffect, useState } from "react";
 import {
@@ -106,7 +107,15 @@ export default function Dashboard() {
           <Route index element={<MyInvitations />} />
           <Route path="petugas" element={<Assignments />} />
           <Route path="buat" element={<Create />} />
-          <Route path="referral" element={<Referral />} />
+          <Route
+            path="referral"
+            element={
+              <>
+                <Referral />
+                <Wallet />
+              </>
+            }
+          />
           <Route path="riwayat" element={<Orders />} />
           <Route path="akun" element={<Account />} />
           <Route path="bantuan" element={<Support />} />
@@ -117,6 +126,7 @@ export default function Dashboard() {
 }
 
 function MyInvitations() {
+  const offers = useOffers();
   const { config } = useApp();
   const [busy, setBusy] = useState("");
   const remove = async (i: any) => {
@@ -250,8 +260,11 @@ function MyInvitations() {
                   {i.guest_count} tamu · {i.attending} hadir · {i.wish_count}{" "}
                   ucapan
                   <br />
-                  {i.checkin_count} check-in · {i.guest_count} dari{" "}
-                  {i.guest_limit ?? 1000} tamu
+                  {i.checkin_count} check-in{" "}
+                  {i.qr_enabled
+                    ? "dari " + (i.qr_limit ?? 10000) + " tiket"
+                    : ""}{" "}
+                  · {i.guest_count} dari {i.guest_limit ?? 1000} tamu
                   <br />
                   Diperbarui {dateID(i.updated_at)}
                   {i.published_at && (
@@ -264,6 +277,7 @@ function MyInvitations() {
                 </p>
               </div>
               <div className="col-span-2 flex flex-wrap gap-2 items-center border-t pt-4 text-sm">
+                <Extra inv={i} offers={offers} />
                 {i.entitlement_status !== "revoked" && (
                   <Link
                     to={`/editor/${i.id}`}
@@ -523,7 +537,7 @@ function Referral() {
         </p>
         <p className="mt-3 text-stone">
           Jumlah pesanan dengan kode Anda, termasuk pesanan yang dibatalkan.
-          Komisi dan penarikan belum aktif.
+          Saldo dan pencairan tersedia di bawah.
         </p>
       </div>
     </div>
@@ -660,7 +674,13 @@ function Orders() {
                   {o.invoice_number} · {dateID(o.created_at)}
                 </p>
                 <p className="mt-2 text-lg font-medium capitalize">
-                  {o.package_code}{" "}
+                  {o.service === "qr"
+                    ? "Tambahan " + o.quantity + " tiket"
+                    : o.service === "renew"
+                      ? "Perpanjangan " +
+                        o.quantity +
+                        " hari · terbitkan ulang setelah lunas"
+                      : o.package_code}{" "}
                   <span className="ml-2 font-normal">{rupiah(o.total)}</span>
                 </p>
                 <p className="mt-2 text-sm">

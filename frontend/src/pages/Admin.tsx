@@ -1,3 +1,4 @@
+import { Operations } from "../components/Operations";
 import Support from "../components/Support";
 import { AdminMusicLibrary } from "../components/MusicLibrary";
 import { FilePick } from "../components/FilePick";
@@ -15,6 +16,7 @@ const tabs = [
   ["pengguna", "Pelanggan"],
   ["undangan", "Undangan"],
   ["pesanan", "Pesanan"],
+  ["mitra", "Penjualan & mitra"],
   ["bantuan", "Bantuan"],
   ["email", "Email"],
   ["audit", "Audit"],
@@ -47,6 +49,7 @@ export default function Admin() {
       <div className="mt-8">
         <Routes>
           <Route index element={<Overview />} />
+          <Route path="mitra" element={<Operations />} />
           <Route path="template" element={<Templates />} />
           <Route path="musik" element={<AdminMusicLibrary />} />
           <Route path="konfigurasi" element={<Config />} />

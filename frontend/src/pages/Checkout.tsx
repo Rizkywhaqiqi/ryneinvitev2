@@ -15,7 +15,8 @@ export default function Checkout() {
   const [order, setOrder] = useState<any>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const keySlot = `ri_checkout:${user?.id}:${pkg}`;
+  const [coupon, setCoupon] = useState("");
+  const keySlot = `ri_checkout:${user?.id}:${pkg}:${coupon}:${referral}`;
   const lock = useRef(false);
   const tier = config?.packages.find((p) => p.code === pkg);
   const chosen = catalog.find((c) => c.slug === template);
@@ -56,6 +57,7 @@ export default function Checkout() {
       const o = await api("/api/orders", {
         body: {
           package_code: pkg,
+          coupon_code: coupon || undefined,
           theme_slug: template || undefined,
           referral_code: referral || undefined,
           checkout_key: key,
@@ -107,7 +109,11 @@ export default function Checkout() {
                 <dd>{rupiah(order?.normal_price ?? quote.normal_price)}</dd>
               </div>
               <div className="flex justify-between text-ember">
-                <dt>Potongan harga peluncuran</dt>
+                <dt>
+                  {order && coupon
+                    ? "Potongan kupon"
+                    : "Potongan harga peluncuran"}
+                </dt>
                 <dd>−{rupiah(order ? order.discount : quote.discount)}</dd>
               </div>
               <div className="flex justify-between border-t border-ink/10 pt-3 text-lg font-semibold">
@@ -121,6 +127,19 @@ export default function Checkout() {
         )}
         {!order ? (
           <div className="mt-8 grid gap-4">
+            <label>
+              <span className="label">Kupon (opsional)</span>
+              <input
+                className="field"
+                value={coupon}
+                maxLength={32}
+                onChange={(e) => setCoupon(e.target.value.trim().toUpperCase())}
+              />
+              <small>
+                Kupon dihitung dari harga normal. Periksa total akhir setelah
+                pesanan dibuat dan sebelum membayar.
+              </small>
+            </label>
             <label>
               <span className="label">Kode referral (opsional)</span>
               <input

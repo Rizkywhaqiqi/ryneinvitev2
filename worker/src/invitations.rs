@@ -23,7 +23,7 @@ async fn theme_allowed(d: &D1Database, slug: &str, rank: i64) -> Result<std::res
 
 pub async fn entitlements(req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
-    let rows = q_all(&db(&ctx.env)?, "SELECT e.id, e.package_code, e.status, e.source, e.invitation_id, e.created_at, json_extract(e.package_snapshot, '$.name') AS package_name, json_extract(e.package_snapshot, '$.rank') AS rank FROM invitation_entitlements e JOIN packages p ON p.code = e.package_code WHERE e.user_id = ? AND (e.status = 'active' OR (e.status = 'pending' AND EXISTS (SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=e.order_item_id AND o.status='pending' AND o.expires_at > CAST(strftime('%s','now') AS INTEGER)*1000))) ORDER BY e.created_at DESC", &[s(&u.id)]).await?;
+    let rows = q_all(&db(&ctx.env)?, "SELECT e.id, e.package_code, e.status, e.source, e.invitation_id, e.created_at, json_extract(e.package_snapshot, '$.name') AS package_name, json_extract(e.package_snapshot, '$.rank') AS rank FROM invitation_entitlements e JOIN packages p ON p.code = e.package_code WHERE e.user_id = ? AND NOT EXISTS(SELECT 1 FROM service_sales ss JOIN order_items oi ON oi.order_id=ss.order_id WHERE oi.id=e.order_item_id) AND (e.status = 'active' OR (e.status = 'pending' AND EXISTS (SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=e.order_item_id AND o.status='pending' AND o.expires_at > CAST(strftime('%s','now') AS INTEGER)*1000))) ORDER BY e.created_at DESC", &[s(&u.id)]).await?;
     ok(json!({ "items": rows }))
 }
 
@@ -33,7 +33,7 @@ pub async fn list(req: Request, ctx: Ctx) -> Result<Response> {
         (SELECT COUNT(*) FROM guest_wishes w WHERE w.invitation_id=i.id) AS wish_count,
         (SELECT COALESCE(SUM(r.pax),0) FROM rsvp r WHERE r.invitation_id=i.id AND r.attendance='hadir') AS attending,
         (SELECT COUNT(*) FROM checkins c WHERE c.invitation_id=i.id) AS checkin_count,
-        json_extract(e.package_snapshot,'$.qr_limit') AS qr_limit, json_extract(e.package_snapshot,'$.guest_limit') AS guest_limit FROM invitations i JOIN invitation_entitlements e ON e.invitation_id = i.id JOIN themes t ON t.id = i.theme_id WHERE i.owner_id = ? AND i.deleted_at IS NULL ORDER BY i.created_at DESC", &[s(&u.id)]).await?;
+        json_extract(e.package_snapshot,'$.qr_enabled') AS qr_enabled,json_extract(e.package_snapshot,'$.qr_limit') AS qr_limit, json_extract(e.package_snapshot,'$.guest_limit') AS guest_limit FROM invitations i JOIN invitation_entitlements e ON e.invitation_id = i.id JOIN themes t ON t.id = i.theme_id WHERE i.owner_id = ? AND i.deleted_at IS NULL ORDER BY i.created_at DESC", &[s(&u.id)]).await?;
     ok(json!({ "items": rows }))
 }
 
@@ -44,7 +44,7 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
     let body = guard!(bounded_json::<CreateIn>(&mut req).await);
     let d = db(&ctx.env)?;
-    let Some(ent) = q_one(&d, "SELECT e.*, json_extract(e.package_snapshot, '$.rank') AS rank FROM invitation_entitlements e JOIN packages p ON p.code = e.package_code WHERE e.id = ? AND e.user_id = ? AND (e.status = 'active' OR (e.status = 'pending' AND EXISTS (SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=e.order_item_id AND o.status='pending' AND o.expires_at > CAST(strftime('%s','now') AS INTEGER)*1000)))", &[s(&body.entitlement_id), s(&u.id)]).await? else { return err(404, "Hak undangan tidak ditemukan") };
+    let Some(ent) = q_one(&d, "SELECT e.*, json_extract(e.package_snapshot, '$.rank') AS rank FROM invitation_entitlements e JOIN packages p ON p.code = e.package_code WHERE e.id = ? AND e.user_id = ? AND NOT EXISTS(SELECT 1 FROM service_sales ss JOIN order_items oi ON oi.order_id=ss.order_id WHERE oi.id=e.order_item_id) AND (e.status = 'active' OR (e.status = 'pending' AND EXISTS (SELECT 1 FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.id=e.order_item_id AND o.status='pending' AND o.expires_at > CAST(strftime('%s','now') AS INTEGER)*1000)))", &[s(&body.entitlement_id), s(&u.id)]).await? else { return err(404, "Hak undangan tidak ditemukan") };
     if !vs(&ent, "invitation_id").is_empty() { return err(409, "Hak undangan ini sudah digunakan"); }
     let theme = match theme_allowed(&d, &body.theme_slug, vi(&ent, "rank")).await? { Ok(t) => t, Err(m) => return err(403, m) };
     let (_, sample) = crate::runtime::category_sample(&d, &vs(&theme, "category_code")).await?;
@@ -498,7 +498,7 @@ pub async fn manage(mut req:Request,ctx:Ctx)->Result<Response>{
         "media"=>{
             let Some(m)=q_one(&d,"SELECT r2_key FROM invitation_media WHERE id=? AND invitation_id=? AND user_id=?",&[s(&gid),s(&id),s(&u.id)]).await? else{return err(404,"Media tidak ditemukan")};
             let key=vs(&m,"r2_key");
-            if !vs(&inv,"snapshot_key").is_empty(){
+            if vs(&inv,"status")=="published"{
                 let Some(snap)=crate::runtime::read_snapshot(&ctx.env,&inv).await? else{return err(409,"Terbitan tidak dapat diperiksa")};
                 if snap.to_string().contains(&key){return err(409,"Media masih digunakan di terbitan. Perbarui terbitan dahulu.")}
             }

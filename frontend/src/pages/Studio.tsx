@@ -1,3 +1,4 @@
+import Demo from "../components/Demo";
 import { useApp } from "../lib/app";
 import {
   MusicPicker,
@@ -187,6 +188,7 @@ export default function Studio() {
             </select>
           </label>
         </div>
+        <Demo theme={t} set={setT} />
         <details className="mt-4 rounded-xl border p-4">
           <summary>Detail katalog & versi</summary>
           <div className="mt-4 grid grid-cols-1 gap-3">
