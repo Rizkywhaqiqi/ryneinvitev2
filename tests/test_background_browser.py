@@ -66,4 +66,27 @@ with sync_playwright() as pw:
         assert page.locator("img[data-ryne-background-photo]").get_attribute("src") is None
         print(f"PASS {width}px plain/photo/custom/unopted and pointer behavior")
         page.close()
+    for cores, memory, reduce in [(4, 8, False), (8, 2, False), (4, 2, True), (8, 8, False)]:
+        page = browser.new_page(reduced_motion="reduce" if reduce else "no-preference")
+        page.add_init_script(f"""
+          Object.defineProperty(navigator,'hardwareConcurrency',{{get:()=>{cores}}});
+          Object.defineProperty(navigator,'deviceMemory',{{get:()=>{memory}}});
+        """)
+        page.route("**/*",lambda r:r.fulfill(content_type="text/html",body=
+            '<html><head><style>@keyframes move{to{opacity:.4}}b{animation:move 4s infinite}</style>'
+            '<script>'+SDK+'</script></head><body><b>Motion</b></body></html>'))
+        page.goto("https://fixture.test/motion")
+        assert page.evaluate("Ryne._ready && !Ryne.lowPower")
+        assert page.evaluate("Ryne.reducedMotion") == reduce
+        assert page.evaluate("document.getAnimations().length") == (0 if reduce else 1)
+        if not reduce:
+            for hidden in (True, False):
+                state = page.evaluate("""hidden=>{
+                  Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
+                  document.dispatchEvent(new Event('visibilitychange'));
+                  return getComputedStyle(document.querySelector('b')).animationPlayState;
+                }""", hidden)
+                assert state == ("paused" if hidden else "running")
+        page.close()
+        print("PASS motion", cores, memory, reduce)
     browser.close()

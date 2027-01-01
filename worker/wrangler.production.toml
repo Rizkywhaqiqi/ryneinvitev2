@@ -5,6 +5,8 @@ main = "build/worker/shim.mjs"
 compatibility_date = "2025-09-01"
 
 [build]
+# src/sdk.js is embedded in the Worker. Rebuild and bump the SDK URL in
+# src/runtime.rs when updating motion for already published invitations.
 command = "worker-build --release"
 watch_dir = ["src"]
 
