@@ -1,3 +1,4 @@
+import { Assignments } from "../components/GuestTools";
 import Support from "../components/Support";
 import { useEffect, useState } from "react";
 import {
@@ -21,6 +22,7 @@ import { useApp } from "../lib/app";
 const tabs = [
   ["", "Undangan Saya"],
   ["buat", "Buat Undangan"],
+  ["petugas", "Petugas"],
   ["referral", "Referral"],
   ["riwayat", "Riwayat Pembelian"],
   ["akun", "Pengaturan Akun"],
@@ -102,6 +104,7 @@ export default function Dashboard() {
       <div className="mt-8">
         <Routes>
           <Route index element={<MyInvitations />} />
+          <Route path="petugas" element={<Assignments />} />
           <Route path="buat" element={<Create />} />
           <Route path="referral" element={<Referral />} />
           <Route path="riwayat" element={<Orders />} />
@@ -246,6 +249,18 @@ function MyInvitations() {
                 <p className="mt-3 text-sm">
                   {i.guest_count} tamu · {i.attending} hadir · {i.wish_count}{" "}
                   ucapan
+                  <br />
+                  {i.checkin_count} check-in · {i.guest_count} dari{" "}
+                  {i.guest_limit ?? 1000} tamu
+                  <br />
+                  Diperbarui {dateID(i.updated_at)}
+                  {i.published_at && (
+                    <>
+                      {" "}
+                      · Terbit pertama {dateID(i.published_at)} · Revisi{" "}
+                      {i.published_revision}
+                    </>
+                  )}
                 </p>
               </div>
               <div className="col-span-2 flex flex-wrap gap-2 items-center border-t pt-4 text-sm">
@@ -416,6 +431,14 @@ function Create() {
       <div>
         <span className="label">Template (sesuai paket)</span>
         <div className="grid grid-cols-3 gap-3 md:grid-cols-6">
+          {!allowed.length && sel && (
+            <p className="col-span-full">
+              Belum ada desain untuk paket ini.{" "}
+              <Link to="/dashboard/bantuan" className="underline">
+                Hubungi bantuan
+              </Link>
+            </p>
+          )}
           {allowed.map((c) => (
             <button
               key={c.slug}

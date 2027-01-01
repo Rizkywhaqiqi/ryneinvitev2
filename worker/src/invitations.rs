@@ -17,7 +17,7 @@ pub async fn owned(d: &D1Database, u: &User, id: &str) -> Result<Option<Value>> 
 async fn theme_allowed(d: &D1Database, slug: &str, rank: i64) -> Result<std::result::Result<Value, &'static str>> {
     let Some(t) = q_one(d, "SELECT t.id, t.slug, t.category_code, t.collection, t.status, t.demo_json, v.status AS vstatus FROM themes t JOIN template_versions v ON v.id = t.template_version_id WHERE t.slug = ?", &[s(slug)]).await? else { return Ok(Err("Template tidak ditemukan")) };
     if vs(&t, "status") != "published" || vs(&t, "vstatus") != "approved" { return Ok(Err("Template belum tersedia")); }
-    if package_rank(d, &vs(&t, "collection")).await? > rank { return Ok(Err("Template ini memerlukan paket yang lebih tinggi")); }
+    if !crate::catalog::available(d,rank,Some(slug)).await? { return Ok(Err("Template ini memerlukan paket yang lebih tinggi")); }
     Ok(Ok(t))
 }
 
@@ -93,6 +93,7 @@ pub async fn save(mut req: Request, ctx: Ctx) -> Result<Response> {
     let body = guard!(bounded_json::<SaveIn>(&mut req).await);
     if !body.data.is_object() { return err(400, "Format data tidak valid"); }
     let data = match crate::customer_data::public_data(&body.data) { Ok(v) => v, Err(m) => return err(400,m) };
+    if data["rsvp"]["max_pax"].as_i64().is_some_and(|v|!(1..=20).contains(&v)){return err(400,"Batas RSVP harus 1–20 orang");}
     let raw = data.to_string();
     if raw.len() > MAX_DATA { return err(413, "Data undangan terlalu besar"); }
     let d = db(&ctx.env)?;
@@ -237,11 +238,12 @@ pub async fn guests(req: Request, ctx: Ctx) -> Result<Response> {
     let id = ctx.param("id").cloned().unwrap_or_default();
     let d = db(&ctx.env)?;
     let Some(inv) = owned(&d, &u, &id).await? else { return err(404, "Undangan tidak ditemukan") };
-    let rows = q_all(&d, "SELECT g.id, g.name, g.phone, g.group_name, g.pax, g.token, g.created_at, r.attendance, r.pax AS rsvp_pax, c.created_at AS checked_in_at FROM guests g LEFT JOIN rsvp r ON r.guest_id = g.id LEFT JOIN checkins c ON c.guest_id = g.id WHERE g.invitation_id = ? ORDER BY g.created_at DESC", &[s(&id)]).await?;
-    let rsvps = q_all(&d, "SELECT name, attendance, pax, guest_id, created_at FROM rsvp WHERE invitation_id = ? ORDER BY created_at DESC LIMIT 500", &[s(&id)]).await?;
+    let rows = q_all(&d, "SELECT g.id, g.name, g.phone, g.group_name, g.pax, g.token, g.created_at, r.attendance, r.pax AS rsvp_pax, c.id AS receipt,c.created_at AS checked_in_at FROM guests g LEFT JOIN rsvp r ON r.guest_id = g.id LEFT JOIN checkins c ON c.guest_id = g.id WHERE g.invitation_id = ? ORDER BY g.created_at DESC", &[s(&id)]).await?;
+    let rsvps = q_all(&d, "SELECT name, attendance, pax, guest_id, created_at,updated_at FROM rsvp WHERE invitation_id = ? ORDER BY created_at DESC LIMIT 500", &[s(&id)]).await?;
     let wishes = q_all(&d, "SELECT id, name, message, hidden, created_at FROM guest_wishes WHERE invitation_id = ? ORDER BY created_at DESC LIMIT 500", &[s(&id)]).await?;
     let total = q_one(&d, "SELECT COALESCE(SUM(pax),0) AS attending FROM rsvp WHERE invitation_id=? AND attendance='hadir'", &[s(&id)]).await?.unwrap_or_default();
-    ok(json!({ "attending":total["attending"], "items": rows, "rsvp": rsvps, "wishes": wishes, "guest_limit": inv["guest_limit"],"qr_limit":inv["qr_limit"],"qr_active":voi(&inv,"active_until").is_none_or(|v| v>now_ms()) && vs(&inv,"status")=="published" && vs(&inv,"entitlement_status")=="active" && pass_active(&ctx.env,&inv).await?, "slug": vs(&inv, "slug"), "published_revision": inv["published_revision"], "status": vs(&inv, "status") }))
+    let staff=q_all(&d,"SELECT u.id,u.name,u.email FROM event_staff s JOIN users u ON u.id=s.user_id WHERE s.invitation_id=?",&[s(&id)]).await?;
+    ok(json!({ "staff":staff,"attending":total["attending"], "items": rows, "rsvp": rsvps, "wishes": wishes, "guest_limit": inv["guest_limit"],"qr_limit":inv["qr_limit"],"qr_enabled":vi(&inv,"qr_enabled")==1,"qr_active":voi(&inv,"active_until").is_none_or(|v| v>now_ms()) && vs(&inv,"status")=="published" && vs(&inv,"entitlement_status")=="active" && pass_active(&ctx.env,&inv).await?, "slug": vs(&inv, "slug"), "published_revision": inv["published_revision"], "status": vs(&inv, "status") }))
 }
 
 pub async fn add_guest(mut req: Request, ctx: Ctx) -> Result<Response> {
@@ -288,7 +290,7 @@ pub async fn export_guests(req: Request, ctx: Ctx) -> Result<Response> {
     let id = ctx.param("id").cloned().unwrap_or_default();
     let d = db(&ctx.env)?;
     let Some(inv) = owned(&d, &u, &id).await? else { return err(404, "Undangan tidak ditemukan") };
-    let rows = q_all(&d, "SELECT g.name, g.phone, g.group_name, g.pax, g.token, r.attendance, r.pax AS rsvp_pax, c.created_at AS checked_in_at FROM guests g LEFT JOIN rsvp r ON r.guest_id = g.id LEFT JOIN checkins c ON c.guest_id = g.id WHERE g.invitation_id = ? ORDER BY g.name", &[s(&id)]).await?;
+    let rows = q_all(&d, "SELECT g.name, g.phone, g.group_name, g.pax, g.token, r.attendance, r.pax AS rsvp_pax, c.id AS receipt,c.created_at AS checked_in_at FROM guests g LEFT JOIN rsvp r ON r.guest_id = g.id LEFT JOIN checkins c ON c.guest_id = g.id WHERE g.invitation_id = ? ORDER BY g.name", &[s(&id)]).await?;
     let esc = |x: String| { let x = if x.trim_start().starts_with(['=', '+', '-', '@']) || x.starts_with(['\t','\r','\n']) { format!("'{}", x) } else { x }; format!("\"{}\"", x.replace('"', "\"\"")) };
     let origin = var(&ctx.env, "PUBLIC_ORIGIN");
     let mut csv = String::from("Nama,Telepon,Grup,Jumlah,RSVP,Jumlah RSVP,Check-in,Tautan\n");
@@ -342,7 +344,8 @@ pub async fn submit_rsvp(mut req: Request, ctx: Ctx) -> Result<Response> {
     let data: Value = serde_json::from_str(&vs(&inv, "data_json")).unwrap_or(json!({}));
     if data["rsvp"]["enabled"].as_bool() == Some(false) || data["sections"]["rsvp"].as_bool() == Some(false) { return err(403, "RSVP tidak diaktifkan"); }
     let max = data["rsvp"]["max_pax"].as_i64().unwrap_or(5).clamp(1, 20);
-    let pax = body.pax.unwrap_or(1).clamp(0, max);
+    let pax = if body.attendance=="tidak" {0} else {body.pax.unwrap_or(1)};
+    if body.attendance!="tidak" && !(1..=max).contains(&pax){return err(400,&format!("Pilih antara 1 dan {max} orang untuk undangan ini."));}
     let inv_id = vs(&inv, "id");
     let gid = guest_id(&d, &inv_id, body.guest_token.as_deref()).await?;
     if body.guest_token.as_ref().is_some_and(|v| !v.is_empty()) && gid.is_none() { return err(403,"Tautan tamu tidak valid"); }
@@ -425,21 +428,21 @@ pub async fn checkin(mut req: Request, ctx: Ctx) -> Result<Response> {
     let code = guard!(bounded_json::<Scan>(&mut req).await).pass;
     if code.len()!=32 || !code.bytes().all(|b|b.is_ascii_hexdigit()) { return err(400,"Kode QR tidak valid"); }
     let d = db(&ctx.env)?;
-    let Some(inv)=owned(&d,&u,&id).await? else { return err(404,"Undangan tidak ditemukan"); };
+    let Some(inv)=q_one(&d,"SELECT i.id,i.status,i.snapshot_key,i.published_revision,e.status entitlement_status,json_extract(e.package_snapshot,'$.qr_enabled') qr_enabled FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE i.id=? AND (i.owner_id=? OR EXISTS(SELECT 1 FROM event_staff WHERE invitation_id=i.id AND user_id=?))",&[s(&id),s(&u.id),s(&u.id)]).await? else{return err(403,"Akses check-in tidak tersedia")};
     if vs(&inv,"status")!="published" || vs(&inv,"entitlement_status")!="active" || !pass_active(&ctx.env,&inv).await? {
         return err(403,"Check-in tidak aktif pada terbitan ini");
     }
     let Some(g)=q_one(&d,"SELECT id,name,pax FROM guests WHERE invitation_id=? AND pass_code=?",&[s(&id),s(&code)]).await? else { return err(404,"Kode tidak sesuai undangan"); };
     let gid=vs(&g,"id");
     let changed=exec(&d,"INSERT INTO checkins(id,invitation_id,guest_id,checked_by,created_at)
-        SELECT ?,i.id,g.id,i.owner_id,? FROM invitations i JOIN guests g ON g.invitation_id=i.id
+        SELECT ?,i.id,g.id,?,? FROM invitations i JOIN guests g ON g.invitation_id=i.id
         JOIN invitation_entitlements e ON e.invitation_id=i.id
-        WHERE i.id=? AND i.owner_id=? AND i.deleted_at IS NULL AND i.status='published'
+        WHERE i.id=? AND (i.owner_id=? OR EXISTS(SELECT 1 FROM event_staff WHERE invitation_id=i.id AND user_id=?)) AND EXISTS(SELECT 1 FROM users WHERE id=i.owner_id AND status='active') AND i.deleted_at IS NULL AND i.status='published'
         AND (i.active_until IS NULL OR i.active_until>?) AND i.published_revision=? AND e.status='active'
         AND g.id=? AND g.pass_code=? AND json_extract(e.package_snapshot,'$.qr_enabled')=1
         AND (SELECT COUNT(*) FROM checkins WHERE invitation_id=i.id)<COALESCE(json_extract(e.package_snapshot,'$.qr_limit'),10000)
         ON CONFLICT(guest_id) DO NOTHING",
-        &[s(&new_id()),s(&now_iso()),s(&id),s(&u.id),n(now_ms()),n(vi(&inv,"published_revision")),s(&gid),s(&code)]).await?;
+        &[s(&new_id()),s(&u.id),s(&now_iso()),s(&id),s(&u.id),s(&u.id),n(now_ms()),n(vi(&inv,"published_revision")),s(&gid),s(&code)]).await?;
     if changed!=1 {
         if q_one(&d,"SELECT id FROM checkins WHERE guest_id=? AND invitation_id=?",&[s(&gid),s(&id)]).await?.is_some(){
             return err(409,"Tamu sudah check-in");
@@ -447,4 +450,72 @@ pub async fn checkin(mut req: Request, ctx: Ctx) -> Result<Response> {
         return err(409,"Kuota habis atau undangan berubah. Muat ulang daftar tamu.");
     }
     ok(json!({"name":g["name"],"pax":g["pax"]}))
+}
+
+fn valid_guest(g:&GuestIn)->bool{
+    (1..=80).contains(&g.name.trim().chars().count()) && (1..=10).contains(&g.pax.unwrap_or(1))
+    && g.phone.as_ref().is_none_or(|v|v.chars().count()<=40)
+    && g.group_name.as_ref().is_none_or(|v|v.chars().count()<=80)
+}
+
+pub async fn manage(mut req:Request,ctx:Ctx)->Result<Response>{
+    let u=guard!(require_user(&req,&ctx.env).await);
+    let id=ctx.param("id").cloned().unwrap_or_default();
+    let d=db(&ctx.env)?;
+    let Some(inv)=owned(&d,&u,&id).await? else{return err(404,"Undangan tidak ditemukan")};
+    if vs(&inv,"entitlement_status")!="active"{return err(403,"Hak undangan tidak aktif")}
+    let b=guard!(bounded_json::<Value>(&mut req).await);
+    let gid=vs(&b,"id");
+    let action=vs(&b,"action");
+    match action.as_str(){
+        "edit"=>{
+            let Ok(g)=serde_json::from_value::<GuestIn>(b.clone()) else{return err(400,"Periksa data tamu")};
+            if !valid_guest(&g){return err(400,"Periksa nama, nomor telepon, grup dan jumlah orang")}
+            if exec(&d,"UPDATE guests SET name=?,phone=?,group_name=?,pax=? WHERE id=? AND invitation_id=? AND NOT EXISTS(SELECT 1 FROM checkins WHERE guest_id=guests.id)",
+                &[s(g.name.trim()),os(g.phone.as_deref()),os(g.group_name.as_deref()),n(g.pax.unwrap_or(1)),s(&gid),s(&id)]).await?==0{return err(409,"Tamu tidak ditemukan atau sudah check-in")}
+        }
+        "import"=>{
+            let Ok(rows)=serde_json::from_value::<Vec<GuestIn>>(b["rows"].clone()) else{return err(400,"Format tidak sesuai")};
+            if rows.is_empty()||rows.len()>200||!rows.iter().all(valid_guest){return err(400,"Periksa data. Maksimal 200 baris per impor.")}
+            let hash=sha256_hex(b["rows"].to_string().as_bytes());
+            let values:Vec<Value>=rows.iter().map(|g|json!([new_id(),g.name.trim(),g.phone,g.group_name,g.pax.unwrap_or(1),rand_hex(12),rand_hex(16)])).collect();
+            let cap=voi(&inv,"guest_limit").unwrap_or(1000).clamp(0,10000);
+            let result=d.batch(vec![
+                stmt(&d,"INSERT INTO guest_imports VALUES(?,CASE WHEN (SELECT count(*) FROM guests WHERE invitation_id=?) + ? <= ? THEN ? END)",&[s(&id),s(&id),n(values.len() as i64),n(cap),s(&hash)])?,
+                stmt(&d,"INSERT INTO guests(id,invitation_id,name,phone,group_name,pax,token,pass_code,created_at) SELECT value->>0,?,value->>1,value->>2,value->>3,value->>4,value->>5,value->>6,? FROM json_each(?)",&[s(&id),s(&now_iso()),s(&json!(values).to_string())])?
+            ]).await;
+            if result.is_err(){return err(409,"Impor dibatalkan. Periksa kuota dan apakah daftar ini sudah diimpor.")}
+        }
+        "undo"=>{
+            if exec(&d,"DELETE FROM checkins WHERE invitation_id=? AND guest_id=? AND id=?",&[s(&id),s(&gid),s(&vs(&b,"receipt"))]).await?==0{return err(409,"Check-in berubah. Muat ulang daftar.")}
+        }
+        "grant"=>{
+            let email=vs(&b,"email").trim().to_lowercase();
+            if vi(&inv,"qr_enabled")!=1{return err(403,"Paket tidak mendukung QR")}
+            if exec(&d,"INSERT OR IGNORE INTO event_staff SELECT ?,id,? FROM users WHERE email=? AND status='active' AND id<>?",&[s(&id),s(&now_iso()),s(&email),s(&u.id)]).await?==0{return err(409,"Periksa akun petugas atau akses yang sudah ada")}
+        }
+        "revoke"=>{exec(&d,"DELETE FROM event_staff WHERE invitation_id=? AND user_id=?",&[s(&id),s(&gid)]).await?;}
+        "media"=>{
+            let Some(m)=q_one(&d,"SELECT r2_key FROM invitation_media WHERE id=? AND invitation_id=? AND user_id=?",&[s(&gid),s(&id),s(&u.id)]).await? else{return err(404,"Media tidak ditemukan")};
+            let key=vs(&m,"r2_key");
+            if !vs(&inv,"snapshot_key").is_empty(){
+                let Some(snap)=crate::runtime::read_snapshot(&ctx.env,&inv).await? else{return err(409,"Terbitan tidak dapat diperiksa")};
+                if snap.to_string().contains(&key){return err(409,"Media masih digunakan di terbitan. Perbarui terbitan dahulu.")}
+            }
+            let changed=exec(&d,"DELETE FROM invitation_media WHERE id=? AND invitation_id=? AND EXISTS(SELECT 1 FROM invitations WHERE id=? AND published_revision=? AND instr(data_json,?)=0)",&[s(&gid),s(&id),s(&id),n(vi(&inv,"published_revision")),s(&key)]).await?;
+            if changed==0{return err(409,"Lepas media dari draf lalu simpan sebelum menghapus.")}
+            let private=ctx.env.bucket("PRIVATE")?.delete(&key).await;
+            let public=ctx.env.bucket("PUBLIC")?.delete(&key).await;
+            if private.is_ok() && public.is_ok(){exec(&d,"DELETE FROM media_cleanup WHERE key=?",&[s(&key)]).await?;}
+        }
+        _=>return err(400,"Aksi tidak dikenal")
+    }
+    audit(&ctx.env,Some(&u.id),&format!("event.{action}"),&id,json!({"target":gid}),&client_ip(&req)).await;
+    ok(json!({"ok":true}))
+}
+
+pub async fn assigned(req:Request,ctx:Ctx)->Result<Response>{
+    let u=guard!(require_user(&req,&ctx.env).await);
+    let items=q_all(&db(&ctx.env)?,"SELECT i.id,i.title,i.status,i.active_until FROM event_staff s JOIN invitations i ON i.id=s.invitation_id WHERE s.user_id=? AND i.deleted_at IS NULL ORDER BY s.created_at DESC",&[s(&u.id)]).await?;
+    ok(json!({"items":items}))
 }

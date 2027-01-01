@@ -85,6 +85,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get_async("/api/render/version/:vid", runtime::render_version)
         .get_async("/api/render/draft/:id", runtime::render_draft)
         .get_async("/api/render/inv/:slug", runtime::render_invitation)
+        .get_async("/api/me/assignments", invitations::assigned)
+        .post_async("/api/invitations/:id/manage", invitations::manage)
         .get_async("/api/me/entitlements", invitations::entitlements)
         .get_async("/api/me/referrals", orders::referrals)
         .get_async("/api/me/support", support::mine)

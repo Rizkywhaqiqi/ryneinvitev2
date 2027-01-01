@@ -13,7 +13,7 @@ pub async fn promo_state(d: &D1Database) -> Result<Value> {
 pub async fn packages(d: &D1Database) -> Result<Vec<Value>> {
     let promo = promo_state(d).await?;
     let active = promo["active"].as_bool().unwrap_or(false);
-    let mut rows = q_all(d, "SELECT * FROM packages ORDER BY rank", &[]).await?;
+    let mut rows = q_all(d, "SELECT packages.*,(SELECT COUNT(*) FROM themes t JOIN packages tier ON tier.code=t.collection JOIN event_categories c ON c.code=t.category_code JOIN template_versions v ON v.id=t.template_version_id WHERE c.active=1 AND v.status='approved' AND t.status='published' AND tier.rank<=packages.rank) AS design_count FROM packages ORDER BY rank", &[]).await?;
     for r in rows.iter_mut() {
         parse_json_field(r, &["features_json"]);
         // Historical package snapshots still contain this retired field.
@@ -25,6 +25,10 @@ pub async fn packages(d: &D1Database) -> Result<Vec<Value>> {
         r["discount"] = json!(normal - price);
     }
     Ok(rows)
+}
+
+pub async fn available(d:&D1Database,rank:i64,slug:Option<&str>)->Result<bool>{
+    Ok(q_one(d,"SELECT t.id FROM themes t JOIN packages tier ON tier.code=t.collection JOIN event_categories c ON c.code=t.category_code JOIN template_versions v ON v.id=t.template_version_id WHERE c.active=1 AND v.status='approved' AND t.status='published' AND tier.rank<=? AND (? IS NULL OR t.slug=?) LIMIT 1",&[n(rank),os(slug),os(slug)]).await?.is_some())
 }
 
 pub async fn package_rank(d: &D1Database, code: &str) -> Result<i64> {

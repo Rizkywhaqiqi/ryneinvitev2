@@ -40,7 +40,7 @@ type Props = {
   live?: {
     slug: string;
     guestToken?: string;
-    onTicket?: (code: string) => void;
+    onTicket?: (code: string, guest: { name: string; pax: number }) => void;
   };
   data?: unknown;
   theme?: unknown;
@@ -227,7 +227,7 @@ export default function InvitationFrame({
       .then((r) => {
         if (r.guest && currentPort === port.current) {
           post({ type: "guest", guest: r.guest });
-          if (r.pass) live.onTicket?.(r.pass);
+          if (r.pass) live.onTicket?.(r.pass, r.guest);
         }
       })
       .catch(() => {});

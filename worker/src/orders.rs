@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use worker::*;
 
 #[derive(Deserialize)]
-struct OrderIn { package_code: String, referral_code: Option<String>, coupon_code: Option<String>, checkout_key: Option<String> }
+struct OrderIn { package_code: String, referral_code: Option<String>, coupon_code: Option<String>, theme_slug: Option<String>, checkout_key: Option<String> }
 
 pub async fn quote(req: Request, ctx: Ctx) -> Result<Response> {
     let code = query_param(&req, "package").unwrap_or_default();
@@ -61,6 +61,9 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
     };
     if let Some(k)=key {
         if let Some(row)=replay(&d,&u.id,k).await? { return replay_response(row,&body.package_code,referral.as_deref()); }
+    }
+    if !crate::catalog::available(&d,vi(&p,"rank"),body.theme_slug.as_deref()).await? {
+        return err(409,"Desain untuk paket ini belum tersedia. Pilih desain lain di katalog.");
     }
     if pending >= 5 { return err(429, "Selesaikan pesanan yang masih menunggu pembayaran terlebih dahulu"); }
     let promo = q_one(&d, "SELECT reservation_minutes FROM promotions WHERE id = 'launch'", &[]).await?.map(|r| vi(&r, "reservation_minutes")).unwrap_or(60);

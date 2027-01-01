@@ -1,3 +1,4 @@
+import { GuestTools } from "../components/GuestTools";
 import Checkin from "../components/Checkin";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -48,7 +49,8 @@ export default function Guests() {
             ? !g.attendance
             : g.attendance === filter)),
   );
-  const link = (t: string) => `${location.origin}/u/${d.slug}?to=${t}&v=${d.published_revision || 1}`;
+  const link = (t: string) =>
+    `${location.origin}/u/${d.slug}?to=${t}&v=${d.published_revision || 1}`;
   const wa = (g: any) =>
     `https://wa.me/${(g.phone || "").replace(/\D/g, "").replace(/^0/, "62")}?text=${encodeURIComponent(`Kepada Yth. ${g.name},\n\nDengan hormat, kami mengundang Anda melalui tautan berikut:\n${link(g.token)}`)}`;
   return (
@@ -92,6 +94,7 @@ export default function Guests() {
         ))}
       </div>
       {d.qr_active && <Checkin id={id!} reload={load} />}
+      <GuestTools id={id!} data={d} reload={load} />
       <form
         onSubmit={add}
         className="glass mt-8 grid gap-3 p-6 md:grid-cols-[2fr_1.4fr_1fr_.6fr_auto]"
@@ -202,7 +205,8 @@ export default function Guests() {
                 <td className="p-3">
                   {g.name}
                   <span className="block text-xs text-stone">
-                    {g.pax} orang
+                    {g.pax} orang · {g.phone || "Tanpa nomor"} ·{" "}
+                    {dateID(g.created_at)}
                   </span>
                 </td>
                 <td className="p-3" data-label="Grup">
@@ -218,7 +222,17 @@ export default function Guests() {
                   )}
                 </td>
                 <td className="p-3">
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      className="chip"
+                      onClick={() =>
+                        window.dispatchEvent(
+                          new CustomEvent("ryne-edit", { detail: g }),
+                        )
+                      }
+                    >
+                      {g.checked_in_at ? "Koreksi" : "Edit"}
+                    </button>
                     <button
                       className="chip bg-white/60 py-1 text-xs"
                       onClick={() =>
@@ -280,6 +294,11 @@ export default function Guests() {
                 <span>{r.name}</span>
                 <span className="text-stone">
                   {ATT[r.attendance]} · {r.pax}
+                  <small className="block">
+                    {new Date(r.updated_at || r.created_at).toLocaleString(
+                      "id-ID",
+                    )}
+                  </small>
                 </span>
               </li>
             ))}

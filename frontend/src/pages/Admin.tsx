@@ -58,6 +58,8 @@ export default function Admin() {
                 path="/api/admin/invitations"
                 cols={[
                   ["title", "Judul"],
+                  ["category_code", "Kategori"],
+                  ["created_at", "Dibuat", "date"],
                   ["email", "Pemilik"],
                   ["package_code", "Paket"],
                   ["entitlement_status", "Hak"],
@@ -79,6 +81,7 @@ export default function Admin() {
                   ["invoice_number", "Invoice"],
                   ["email", "Pelanggan"],
                   ["package_code", "Paket"],
+                  ["promo_applied", "Promo (1 = ya)"],
                   ["discount_total", "Potongan", "rp"],
                   ["total", "Total", "rp"],
                   ["paid_at", "Dibayar", "date"],
@@ -146,6 +149,11 @@ function Overview() {
   const cards = [
     ["DOKU", d.payment_mode || "Nonaktif"],
     ["Brevo", d.mail_mode || "Nonaktif"],
+    ["Hak menunggu", d.entitlements.pending || 0],
+    ["Komplimen", d.entitlements.complimentary || 0],
+    ["Pesanan", d.orders.total],
+    ["Semua undangan", d.invitations.total],
+    ["Superadmin", d.users.admins || 0],
     ["Hak aktif", d.entitlements.active || 0],
     [
       "Master template",
@@ -261,7 +269,11 @@ function Templates() {
           className="overflow-x-auto rounded-2xl bg-white/70 p-4 text-xs"
           data-testid="admin-import-result"
         >
-          {JSON.stringify(msg, null, 2)}
+          {msg.report?.map((f: any, i: number) => (
+            <span key={i} className="block whitespace-normal">
+              {f.slot} · {f.status} {f.note}
+            </span>
+          )) ?? JSON.stringify(msg, null, 2)}
         </pre>
       )}
       {d.templates.map((t: any) => (
@@ -301,7 +313,9 @@ function Templates() {
                 </span>
                 <span className="text-stone">
                   {(v.total_bytes / 1024).toFixed(0)} KB ·{" "}
-                  {v.review_json.length} temuan
+                  {v.review_json.length} temuan · Diunggah{" "}
+                  {dateID(v.created_at)}{" "}
+                  {v.approved_at && "· Disetujui " + dateID(v.approved_at)}
                 </span>
                 <button
                   className="chip py-1 text-xs"
@@ -481,7 +495,12 @@ function Config() {
           <tbody>
             {d.packages.map((p: any, i: number) => (
               <tr key={p.code} className="border-t border-ink/10">
-                <td className="p-2 font-semibold">{p.name}</td>
+                <td className="p-2 font-semibold">
+                  {p.name}
+                  <small className="block">
+                    {p.design_count} desain tersedia
+                  </small>
+                </td>
                 {cols.map(([k, l]) => (
                   <td key={k} data-label={l} className="p-1">
                     <input

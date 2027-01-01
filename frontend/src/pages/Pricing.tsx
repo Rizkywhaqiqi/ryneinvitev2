@@ -10,24 +10,19 @@ export default function Pricing() {
   const val = (v: number | null, unit = "") =>
     v == null ? "Belum ditetapkan" : `${v}${unit}`;
   const rows: [string, (p: (typeof P)[number]) => string][] = [
-    ["Koleksi Essential", () => yes],
+    ["Desain tersedia", (p) => String(p.design_count ?? "—")],
     ["Koleksi Alive", (p) => (p.rank >= 2 ? yes : no)],
     ["Koleksi Story", (p) => (p.rank >= 3 ? yes : no)],
     ["Tautan tamu personal, RSVP, ucapan", () => yes],
     [
       "QR Guest Pass & check-in",
-      (p) =>
-        p.qr_enabled
-          ? p.qr_limit == null
-            ? yes
-            : val(p.qr_limit, " tamu")
-          : no,
+      (p) => (p.qr_enabled ? val(p.qr_limit ?? 10000, " tiket") : no),
     ],
-    ["Batas tamu", (p) => val(p.guest_limit)],
+    ["Batas tamu", (p) => val(p.guest_limit ?? 1000)],
     ["Jumlah foto", () => "Sesuai sisa penyimpanan"],
     ["Penyimpanan media", (p) => val(p.storage_mb ?? 96, " MB")],
     ["Unggah musik sendiri", (p) => (p.music_upload ? yes : no)],
-    ["Masa aktif", (p) => val(p.active_days, " hari")],
+    ["Masa aktif", (p) => val(p.active_days ?? 180, " hari")],
   ];
   return (
     <div className="mx-auto max-w-6xl px-6 pt-16">

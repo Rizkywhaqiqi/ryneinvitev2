@@ -32,6 +32,6 @@ export const dateID = (iso?: string | number | null) => (iso ? new Date(iso).toL
 export const CATEGORY_LABEL: Record<string, string> = { wedding: "Pernikahan", engagement: "Lamaran", birthday: "Ulang Tahun" };
 export const PACKAGE_RANK: Record<string, number> = { essential: 1, alive: 2, story: 3 };
 
-export type Pkg = { code: string; name: string; description: string; rank: number; normal_price: number; launch_price: number; price: number; discount: number; features_json: string[]; qr_enabled: number; guest_limit: number | null; storage_mb: number | null; music_upload: number; active_days: number | null; qr_limit: number | null };
+export type Pkg = { design_count?:number; code: string; name: string; description: string; rank: number; normal_price: number; launch_price: number; price: number; discount: number; features_json: string[]; qr_enabled: number; guest_limit: number | null; storage_mb: number | null; music_upload: number; active_days: number | null; qr_limit: number | null };
 export type Promo = { name: string; quota: number; paid: number; reserved: number; remaining: number; active: boolean };
 export type CatalogItem = { id: string; slug: string; name: string; description: string; category_code: string; collection: string; collection_name: string; collection_rank: number; style_tags: string[]; thumbnail_url: string; master_name: string; featured: number };
