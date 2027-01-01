@@ -734,8 +734,7 @@ export default function Editor() {
           </Block>
           <Block title="Media">
             <p className="text-sm">
-              {media.filter((m) => m.kind === "image").length} /{" "}
-              {inv.gallery_limit ?? 20} foto · {(bytes / 1048576).toFixed(2)} /{" "}
+              Terpakai {(bytes / 1048576).toFixed(2)} dari{" "}
               {inv.storage_mb ?? 96} MB
             </p>
             <progress
@@ -744,8 +743,8 @@ export default function Editor() {
               value={bytes}
             />
             <p className="text-xs text-stone">
-              Foto sampul, latar, dan galeri berbagi kuota. Gunakan kembali
-              unggahan di bawah tanpa menambah ukuran.
+              Jumlah foto mengikuti sisa penyimpanan. Foto dan musik unggahan
+              berbagi kuota. Memakai ulang berkas tidak menambah pemakaian.
             </p>
             {media.map((m) => {
               const url = "/api/pub/" + m.r2_key;
@@ -780,11 +779,7 @@ export default function Editor() {
                       {fields.includes("gallery") && (
                         <button
                           className="chip"
-                          disabled={
-                            data.gallery?.some((g: any) => g.src === url) ||
-                            (data.gallery || []).length >=
-                              (inv.gallery_limit ?? 20)
-                          }
+                          disabled={data.gallery?.some((g: any) => g.src === url)}
                           onClick={() =>
                             change(
                               setPath(data, "gallery", [

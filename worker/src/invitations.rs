@@ -10,7 +10,7 @@ use worker::*;
 const MAX_DATA: usize = 96 * 1024;
 
 pub async fn owned(d: &D1Database, u: &User, id: &str) -> Result<Option<Value>> {
-    q_one(d, "SELECT i.*, e.id AS entitlement_id, e.package_code, e.status AS entitlement_status, json_extract(e.package_snapshot, '$.rank') AS package_rank, json_extract(e.package_snapshot, '$.name') AS package_name, json_extract(e.package_snapshot, '$.guest_limit') AS guest_limit, json_extract(e.package_snapshot, '$.qr_enabled') AS qr_enabled, json_extract(e.package_snapshot, '$.qr_limit') AS qr_limit, json_extract(e.package_snapshot, '$.gallery_limit') AS gallery_limit, json_extract(e.package_snapshot, '$.storage_mb') AS storage_mb, json_extract(e.package_snapshot, '$.music_upload') AS music_upload, json_extract(e.package_snapshot, '$.active_days') AS active_days FROM invitations i JOIN invitation_entitlements e ON e.invitation_id = i.id JOIN packages p ON p.code = e.package_code WHERE i.id = ? AND i.owner_id = ? AND i.deleted_at IS NULL",
+    q_one(d, "SELECT i.*, e.id AS entitlement_id, e.package_code, e.status AS entitlement_status, json_extract(e.package_snapshot, '$.rank') AS package_rank, json_extract(e.package_snapshot, '$.name') AS package_name, json_extract(e.package_snapshot, '$.guest_limit') AS guest_limit, json_extract(e.package_snapshot, '$.qr_enabled') AS qr_enabled, json_extract(e.package_snapshot, '$.qr_limit') AS qr_limit, json_extract(e.package_snapshot, '$.storage_mb') AS storage_mb, json_extract(e.package_snapshot, '$.music_upload') AS music_upload, json_extract(e.package_snapshot, '$.active_days') AS active_days FROM invitations i JOIN invitation_entitlements e ON e.invitation_id = i.id JOIN packages p ON p.code = e.package_code WHERE i.id = ? AND i.owner_id = ? AND i.deleted_at IS NULL",
         &[s(id), s(&u.id)]).await
 }
 
@@ -99,7 +99,6 @@ pub async fn save(mut req: Request, ctx: Ctx) -> Result<Response> {
     let Some(inv) = owned(&d, &u, &id).await? else { return err(404, "Undangan tidak ditemukan") };
     if vs(&inv,"entitlement_status") == "revoked" { return err(403,"Hak undangan tidak aktif"); }
     if !crate::customer_data::validate_media(&d,&inv,&data).await? { return err(403,"Media bukan milik undangan atau tidak sesuai paket"); }
-    if data["gallery"].as_array().map(|a| a.len()).unwrap_or(0) > voi(&inv,"gallery_limit").unwrap_or(20).clamp(0,100) as usize { return err(403,"Kuota galeri terlampaui"); }
     let title = body.title.map(|t| t.trim().chars().take(100).collect::<String>()).filter(|t| !t.is_empty()).unwrap_or_else(|| vs(&inv, "title"));
     exec(&d, "UPDATE invitations SET data_json = ?, title = ?, updated_at = ? WHERE id = ?", &[s(&raw), s(&title), s(&now_iso()), s(&id)]).await?;
     ok(json!({ "ok": true, "saved_at": now_iso(), "needs_republish": vs(&inv, "status") == "published" }))
@@ -134,7 +133,6 @@ pub async fn publish(req: Request, ctx: Ctx) -> Result<Response> {
     let raw: Value = serde_json::from_str(&vs(&inv,"data_json")).unwrap_or(json!({}));
     let clean = match crate::customer_data::public_data(&raw) { Ok(v) => v, Err(m) => return err(400,m) };
     if !crate::customer_data::validate_media(&d,&inv,&clean).await? { return err(403,"Media bukan milik undangan atau tidak sesuai paket"); }
-    if clean["gallery"].as_array().map(|a| a.len()).unwrap_or(0) > voi(&inv,"gallery_limit").unwrap_or(20).clamp(0,100) as usize { return err(403,"Kuota galeri terlampaui"); }
     let mut merged = inv.clone();
     merged["data_json"] = json!(clean.to_string());
     merged["overrides_json"] = theme["overrides_json"].clone();
@@ -215,17 +213,14 @@ pub async fn upload_media(mut req: Request, ctx: Ctx) -> Result<Response> {
     let max = if kind == "image" { 1024 * 1024 } else { 8 * 1024 * 1024 };
     if bytes.len() > max { return err(413, if kind == "image" { "Ukuran foto maksimal 1 MB" } else { "Ukuran musik maksimal 8 MB" }); }
     if kind == "audio" && vi(&inv, "music_upload") == 0 { return err(403, "Paket ini belum mendukung unggah musik sendiri"); }
-    let usage = q_one(&d, "SELECT COALESCE(SUM(CASE WHEN kind = 'image' THEN 1 ELSE 0 END),0) AS c, COALESCE(SUM(bytes),0) AS b FROM invitation_media WHERE invitation_id = ?", &[s(&id)]).await?.unwrap_or(json!({}));
-    if kind == "image" { if let Some(limit) = voi(&inv, "gallery_limit") { if vi(&usage, "c") >= limit { return err(403, "Batas jumlah foto paket ini telah tercapai"); } } }
-    if let Some(mb) = voi(&inv, "storage_mb") { if vi(&usage, "b") + bytes.len() as i64 > mb * 1024 * 1024 { return err(403, "Kuota penyimpanan paket ini telah penuh"); } }
     let mid = new_id();
     let key = format!("media/{}/{}.{}", id, mid, ext_for(ct));
     let size = bytes.len() as i64;
-    let storage = Some(voi(&inv, "storage_mb").unwrap_or(96).clamp(0,256) * 1024 * 1024);
-    let gallery = Some(voi(&inv, "gallery_limit").unwrap_or(20).clamp(0,100));
-    let changed = exec(&d, "INSERT INTO invitation_media (id, invitation_id, user_id, r2_key, kind, content_type, bytes, created_at) SELECT ?,?,?,?,?,?,?,? WHERE (? IS NULL OR COALESCE((SELECT SUM(bytes) FROM invitation_media WHERE invitation_id = ?),0) + ? <= ?) AND (? <> 'image' OR ? IS NULL OR (SELECT COUNT(*) FROM invitation_media WHERE invitation_id = ? AND kind = 'image') < ?) AND (? <> 'audio' OR (SELECT COUNT(*) FROM invitation_media WHERE invitation_id=? AND kind='audio') < 3) AND EXISTS(SELECT 1 FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE i.id=? AND i.deleted_at IS NULL AND e.status='active')",
+    // Test the byte budget in the INSERT itself so concurrent uploads cannot overspend.
+    let storage = voi(&inv, "storage_mb").unwrap_or(96).clamp(0,256) * 1024 * 1024;
+    let changed = exec(&d, "INSERT INTO invitation_media (id, invitation_id, user_id, r2_key, kind, content_type, bytes, created_at) SELECT ?,?,?,?,?,?,?,? WHERE COALESCE((SELECT SUM(bytes) FROM invitation_media WHERE invitation_id=?),0) + ? <= ? AND (? <> 'audio' OR (SELECT COUNT(*) FROM invitation_media WHERE invitation_id=? AND kind='audio') < 3) AND EXISTS(SELECT 1 FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE i.id=? AND i.deleted_at IS NULL AND e.status='active')",
         &[s(&mid), s(&id), s(&u.id), s(&key), s(kind), s(ct), n(size), s(&now_iso()),
-          on(storage), s(&id), n(size), on(storage), s(kind), on(gallery), s(&id), on(gallery),s(kind),s(&id),s(&id)]).await?;
+          s(&id), n(size), n(storage), s(kind),s(&id),s(&id)]).await?;
     if changed != 1 { return err(403, "Kuota media paket ini telah penuh"); }
     if let Err(e) = r2_put(&ctx.env.bucket("PRIVATE")?, &key, bytes, ct, Some("private, no-store")).await {
         exec(&d, "DELETE FROM invitation_media WHERE id = ?", &[s(&mid)]).await?;

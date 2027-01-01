@@ -204,6 +204,20 @@ sdata["background"]={"photo":""}
 check("remove background without changing cover",cust.req("PUT",f"/api/invitations/{sid}",json={"data":sdata}).status_code==200)
 check("republish plain background",cust.req("POST",f"/api/invitations/{sid}/publish").json().get("ok"))
 check("old background private after re-publication",httpx.get(API+bg).status_code==404)
+# Essential used to stop at six photos. Keep the original background unreferenced.
+photos = [cust.req("POST",f"/api/invitations/{sid}/media",content=png) for _ in range(7)]
+check("photo count is independent of package", all(r.status_code == 200 for r in photos))
+sdata["gallery"] = [{"src":r.json()["url"]} for r in photos]
+check("save beyond old gallery quota",cust.req("PUT",f"/api/invitations/{sid}",json={"data":sdata}).status_code==200)
+check("publish beyond old gallery quota",cust.req("POST",f"/api/invitations/{sid}/publish").json().get("ok"))
+if state:
+    assert re.fullmatch(r"[0-9a-f]{24}",sid)
+    # Leave room for exactly one more PNG without uploading 32 MiB.
+    subprocess.run(["npx","--no-install","wrangler","d1","execute","DB","--local",
+                    "--persist-to",state,"--command",f"UPDATE invitation_media SET bytes=32*1048576-8*{len(png)} WHERE id=(SELECT id FROM invitation_media WHERE invitation_id='{sid}' LIMIT 1)"],
+                   cwd=pathlib.Path(__file__).resolve().parents[1]/"worker",check=True)
+    check("exact byte budget accepts final photo",cust.req("POST",f"/api/invitations/{sid}/media",content=png).status_code==200)
+    check("full byte budget still blocks photos",cust.req("POST",f"/api/invitations/{sid}/media",content=png).status_code==403)
 
 
 def zip_bytes(files):

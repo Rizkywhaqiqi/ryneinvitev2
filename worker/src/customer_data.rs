@@ -4,22 +4,23 @@ use worker::*;
 
 // Only the public ryne.data@1 contract is exported. Unknown data is discarded,
 // malformed shapes are rejected; never forward arbitrary account/order fields.
-fn project(value: &Value, shape: &Value) -> std::result::Result<Value, &'static str> {
+fn project(value: &Value, shape: &Value, gallery: bool) -> std::result::Result<Value, &'static str> {
     match shape {
         Value::Object(fields) => {
             let obj = value.as_object().ok_or("Struktur data undangan tidak valid")?;
             let mut result = serde_json::Map::new();
             for (k, template) in fields {
                 if let Some(v) = obj.get(k) {
-                    if !v.is_null() { result.insert(k.clone(), project(v, template)?); }
+                    if !v.is_null() { result.insert(k.clone(), project(v, template, k == "gallery")?); }
                 }
             }
             Ok(Value::Object(result))
         }
         Value::Array(items) => {
             let arr = value.as_array().ok_or("Daftar data tidak valid")?;
-            if arr.len() > 100 { return Err("Daftar data terlalu panjang"); }
-            arr.iter().map(|v| project(v, &items[0])).collect::<std::result::Result<Vec<_>, _>>().map(Value::Array)
+            // Gallery metadata is bounded by the invitation JSON byte limit.
+            if !gallery && arr.len() > 100 { return Err("Daftar data terlalu panjang"); }
+            arr.iter().map(|v| project(v, &items[0], false)).collect::<std::result::Result<Vec<_>, _>>().map(Value::Array)
         }
         Value::String(_) => {
             let v = value.as_str().ok_or("Teks tidak valid")?;
@@ -44,7 +45,7 @@ pub fn public_data(value: &Value) -> std::result::Result<Value, &'static str> {
         "rsvp":{"enabled":true,"max_pax":2},"wishes":{"enabled":true},"guestpass":{"enabled":false},
         "music":{"src":"","title":""},
         "sections":{"gallery":true,"story":true,"dresscode":true,"gift":true,"rsvp":true,"wishes":true,"music":true,"rundown":true}
-    }))
+    }), false)
 }
 
 // Serat's original approved master is supported without re-importing its ZIP.
@@ -74,11 +75,13 @@ pub fn references_media(data: &Value, key: &str) -> bool {
 pub async fn validate_media(d: &D1Database, inv: &Value, data: &Value) -> Result<bool> {
     let id = vs(inv,"id");
     let rows = q_all(d,"SELECT r2_key,kind FROM invitation_media WHERE invitation_id = ? AND user_id = ?",&[s(&id),s(&vs(inv,"owner_id"))]).await?;
+    let owned: std::collections::HashMap<_,_> = rows.iter()
+        .map(|r| (vs(r,"r2_key"),vs(r,"kind"))).collect();
     for (url,kind) in media_refs(data) {
         if url.is_empty() { continue; }
         if kind == "audio" && crate::music::lookup(d,url).await?.is_some() { continue; }
         let Some(key) = url.strip_prefix("/api/pub/media/") else { return Ok(false) };
-        if !key.starts_with(&format!("{}/",id)) || !rows.iter().any(|r| vs(r,"r2_key") == format!("media/{}",key) && vs(r,"kind") == kind) { return Ok(false); }
+        if !key.starts_with(&format!("{}/",id)) || owned.get(&format!("media/{}",key)).map(String::as_str) != Some(kind) { return Ok(false); }
         if kind == "audio" && vi(inv,"music_upload") == 0 { return Ok(false); }
     }
     Ok(true)
@@ -96,6 +99,12 @@ pub fn sign_media(data: &mut Value, token: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gallery_has_no_item_cap_but_other_lists_keep_their_guards() {
+        let photos = vec![json!({"src": "photo.webp"}); 101];
+        assert_eq!(public_data(&json!({"gallery":photos})).unwrap()["gallery"], json!(photos));
+        assert!(public_data(&json!({"hosts":photos})).is_err());
+    }
     #[test]
     fn strips_private_and_unknown_fields() {
         let d = public_data(&json!({"headline":"Example","email":"private","hosts":[{"name":"A","phone":"private"}],"gift":{"accounts":[{"number":"123","secret":"x"}]}})).unwrap();
