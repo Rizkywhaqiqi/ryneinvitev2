@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "dependencies": {
+    "@jsquash/webp": "1.5.0",
     "jsqr": "1.4.0",
     "qrcode-generator": "1.4.4",
     "@hookform/resolvers": "5.4.0",
