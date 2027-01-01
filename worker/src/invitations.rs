@@ -29,7 +29,7 @@ pub async fn entitlements(req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn list(req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
-    let rows = q_all(&db(&ctx.env)?, "SELECT i.id, i.slug, i.title, i.category_code, i.status, i.active_until, i.published_at, i.updated_at, e.package_code, e.status AS entitlement_status, t.name AS theme_name, t.slug AS theme_slug, t.thumbnail_url, (SELECT COUNT(*) FROM guests g WHERE g.invitation_id = i.id) AS guest_count,
+    let rows = q_all(&db(&ctx.env)?, "SELECT i.id, i.slug, i.title, i.category_code, i.status, i.active_until, i.published_at, i.published_revision, i.updated_at, e.package_code, e.status AS entitlement_status, t.name AS theme_name, t.slug AS theme_slug, t.thumbnail_url, (SELECT COUNT(*) FROM guests g WHERE g.invitation_id = i.id) AS guest_count,
         (SELECT COUNT(*) FROM guest_wishes w WHERE w.invitation_id=i.id) AS wish_count,
         (SELECT COALESCE(SUM(r.pax),0) FROM rsvp r WHERE r.invitation_id=i.id AND r.attendance='hadir') AS attending,
         (SELECT COUNT(*) FROM checkins c WHERE c.invitation_id=i.id) AS checkin_count,
@@ -241,7 +241,7 @@ pub async fn guests(req: Request, ctx: Ctx) -> Result<Response> {
     let rsvps = q_all(&d, "SELECT name, attendance, pax, guest_id, created_at FROM rsvp WHERE invitation_id = ? ORDER BY created_at DESC LIMIT 500", &[s(&id)]).await?;
     let wishes = q_all(&d, "SELECT id, name, message, hidden, created_at FROM guest_wishes WHERE invitation_id = ? ORDER BY created_at DESC LIMIT 500", &[s(&id)]).await?;
     let total = q_one(&d, "SELECT COALESCE(SUM(pax),0) AS attending FROM rsvp WHERE invitation_id=? AND attendance='hadir'", &[s(&id)]).await?.unwrap_or_default();
-    ok(json!({ "attending":total["attending"], "items": rows, "rsvp": rsvps, "wishes": wishes, "guest_limit": inv["guest_limit"],"qr_limit":inv["qr_limit"],"qr_active":voi(&inv,"active_until").is_none_or(|v| v>now_ms()) && vs(&inv,"status")=="published" && vs(&inv,"entitlement_status")=="active" && pass_active(&ctx.env,&inv).await?, "slug": vs(&inv, "slug"), "status": vs(&inv, "status") }))
+    ok(json!({ "attending":total["attending"], "items": rows, "rsvp": rsvps, "wishes": wishes, "guest_limit": inv["guest_limit"],"qr_limit":inv["qr_limit"],"qr_active":voi(&inv,"active_until").is_none_or(|v| v>now_ms()) && vs(&inv,"status")=="published" && vs(&inv,"entitlement_status")=="active" && pass_active(&ctx.env,&inv).await?, "slug": vs(&inv, "slug"), "published_revision": inv["published_revision"], "status": vs(&inv, "status") }))
 }
 
 pub async fn add_guest(mut req: Request, ctx: Ctx) -> Result<Response> {

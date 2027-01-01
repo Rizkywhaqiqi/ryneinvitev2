@@ -197,7 +197,7 @@ function MyInvitations() {
             !expired &&
             i.status === "published" &&
             i.entitlement_status === "active";
-          const url = `${location.origin}/u/${i.slug}`;
+          const url = `${location.origin}/u/${i.slug}?v=${i.published_revision || 1}`;
           return (
             <article
               key={i.id}
