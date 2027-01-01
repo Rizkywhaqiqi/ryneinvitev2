@@ -295,8 +295,8 @@ pub async fn packages_save(mut req: Request, ctx: Ctx) -> Result<Response> {
     for p in b["packages"].as_array().cloned().unwrap_or_default() {
         let (normal, launch) = (vi(&p, "normal_price"), vi(&p, "launch_price"));
         if normal <= 0 || launch <= 0 || launch > normal { return err(400, "Harga tidak valid: harga peluncuran harus lebih kecil atau sama dengan harga normal"); }
-        stmts.push(stmt(&d, "UPDATE packages SET normal_price = ?, launch_price = ?, guest_limit = ?, qr_enabled = ?, qr_limit = ?, gallery_limit = ?, storage_mb = ?, music_upload = ?, active_days = ?, updated_at = ? WHERE code = ?",
-            &[n(normal), n(launch), on(voi(&p, "guest_limit")), n(vi(&p, "qr_enabled")), on(voi(&p, "qr_limit")), on(voi(&p, "gallery_limit")), on(voi(&p, "storage_mb")), n(vi(&p, "music_upload")), on(voi(&p, "active_days")), s(&now), s(&vs(&p, "code"))])?);
+        stmts.push(stmt(&d, "UPDATE packages SET normal_price = ?, launch_price = ?, guest_limit = ?, qr_enabled = ?, qr_limit = ?, storage_mb = ?, music_upload = ?, active_days = ?, updated_at = ? WHERE code = ?",
+            &[n(normal), n(launch), on(voi(&p, "guest_limit")), n(vi(&p, "qr_enabled")), on(voi(&p, "qr_limit")), on(voi(&p, "storage_mb")), n(vi(&p, "music_upload")), on(voi(&p, "active_days")), s(&now), s(&vs(&p, "code"))])?);
     }
     if let Some(pr) = b.get("promotion") {
         stmts.push(stmt(&d, "UPDATE promotions SET quota = ?, active = ?, reservation_minutes = ?, updated_at = ? WHERE id = 'launch'", &[n(vi(pr, "quota").max(0)), n(vi(pr, "active")), n(vi(pr, "reservation_minutes").clamp(15, 1440)), s(&now)])?);

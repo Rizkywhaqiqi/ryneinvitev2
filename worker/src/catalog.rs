@@ -16,6 +16,8 @@ pub async fn packages(d: &D1Database) -> Result<Vec<Value>> {
     let mut rows = q_all(d, "SELECT * FROM packages ORDER BY rank", &[]).await?;
     for r in rows.iter_mut() {
         parse_json_field(r, &["features_json"]);
+        // Historical package snapshots still contain this retired field.
+        if let Some(fields) = r.as_object_mut() { fields.remove("gallery_limit"); }
         let normal = vi(r, "normal_price");
         let launch = vi(r, "launch_price");
         let price = if active && launch < normal { launch } else { normal };

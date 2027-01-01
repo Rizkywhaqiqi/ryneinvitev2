@@ -24,8 +24,8 @@ export default function Pricing() {
           : no,
     ],
     ["Batas tamu", (p) => val(p.guest_limit)],
-    ["Batas foto galeri", (p) => val(p.gallery_limit)],
-    ["Penyimpanan", (p) => val(p.storage_mb, " MB")],
+    ["Jumlah foto", () => "Sesuai sisa penyimpanan"],
+    ["Penyimpanan media", (p) => val(p.storage_mb ?? 96, " MB")],
     ["Unggah musik sendiri", (p) => (p.music_upload ? yes : no)],
     ["Masa aktif", (p) => val(p.active_days, " hari")],
   ];

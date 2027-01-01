@@ -457,8 +457,7 @@ function Config() {
     ["guest_limit", "Batas tamu"],
     ["qr_enabled", "QR (0/1)"],
     ["qr_limit", "Kuota QR"],
-    ["gallery_limit", "Batas foto"],
-    ["storage_mb", "Storage MB"],
+    ["storage_mb", "Penyimpanan (MB)"],
     ["music_upload", "Musik (0/1)"],
     ["active_days", "Masa aktif (hari)"],
   ];
