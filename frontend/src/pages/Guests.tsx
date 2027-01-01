@@ -48,7 +48,7 @@ export default function Guests() {
             ? !g.attendance
             : g.attendance === filter)),
   );
-  const link = (t: string) => `${location.origin}/u/${d.slug}?to=${t}`;
+  const link = (t: string) => `${location.origin}/u/${d.slug}?to=${t}&v=${d.published_revision || 1}`;
   const wa = (g: any) =>
     `https://wa.me/${(g.phone || "").replace(/\D/g, "").replace(/^0/, "62")}?text=${encodeURIComponent(`Kepada Yth. ${g.name},\n\nDengan hormat, kami mengundang Anda melalui tautan berikut:\n${link(g.token)}`)}`;
   return (

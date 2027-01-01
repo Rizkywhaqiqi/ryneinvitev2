@@ -120,6 +120,12 @@ check("save strips private keys",cust.req("PUT",f"/api/invitations/{inv2['id']}"
 pub = cust.req("POST", f"/api/invitations/{inv2['id']}/publish").json()
 check("paid/complimentary invitation publishes", pub.get("ok"), pub)
 slug = pub["slug"]
+share_url = API + f"/u/{slug}?to=test-guest-token&v=1"
+card = httpx.get(share_url,headers={"User-Agent":"WhatsApp/2.0","Accept":"*/*"})
+check("public share includes app and published title",card.status_code==200 and 'id="root"' in card.text and 'property="og:title"' in card.text and "Bima &amp; Laras" in card.text)
+check("share uses public cover and omits guest data",f'property="og:image" content="{API}{media_url}"' in card.text and "test-guest-token" not in card.text and "do-not-publish" not in card.text)
+check("single invitation description",card.text.count('name="description"')==1 and "undangan digital premium" not in card.text.lower())
+check("share does not replace homepage", "Undangan Digital Premium" in httpx.get(API+"/").text)
 html = httpx.get(API + f"/api/render/inv/{slug}")
 csp = html.headers.get("content-security-policy", "")
 check("published snapshot renders customer data", "Bima &amp; Laras" in html.text or "Bima & Laras" in html.text)
@@ -165,6 +171,8 @@ check("closed ticket cannot be resolved twice",admin.req("PUT",resolve,json={"re
 check("referral statistics",cust.req("GET","/api/me/referrals").status_code==200)
 check("unpublish removes snapshot", cust.req("POST", f"/api/invitations/{inv2['id']}/unpublish").status_code == 200 and "tidak tersedia" in httpx.get(API + f"/api/render/inv/{slug}").text)
 
+revoked_card = httpx.get(share_url).text
+check("unpublish hides share metadata", "og:image" not in revoked_card and "Bima &amp; Laras" not in revoked_card)
 check("unpublish revokes public media",httpx.get(API+media_url).status_code==404)
 check("unpublish revokes public wishes",httpx.get(API+f"/api/public/inv/{slug}/wishes").json()["items"]==[])
 

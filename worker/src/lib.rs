@@ -11,6 +11,7 @@ mod orders;
 mod oauth;
 mod runtime;
 mod support;
+mod share;
 mod util;
 
 use worker::*;
@@ -30,6 +31,13 @@ fn security_headers(mut resp: Response, path: &str) -> Result<Response> {
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let path = req.path();
+    if let Some(slug) = path.strip_prefix("/u/") {
+        let slug = slug.trim_end_matches('/');
+        if matches!(req.method(), Method::Get | Method::Head) && !slug.is_empty() && slug.len() <= 80
+            && slug.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+            return share::page(&env, slug, req.method() == Method::Head).await;
+        }
+    }
     if !path.starts_with("/api/") {
         return env.assets("ASSETS")?.fetch_request(req).await;
     }

@@ -247,13 +247,17 @@ pub async fn invitation_payload(d: &D1Database, inv: &Value, mode: &str, origin:
     Ok(json!({ "mode": mode, "data": data, "theme": overrides, "assets": assets, "master": manifest["id"], "background_photo": background_photo, "parentOrigin": origin }))
 }
 
+pub async fn live_snapshot(env: &Env, slug: &str) -> Result<Option<Value>> {
+    let d=db(env)?;
+    let Some(row)=q_one(&d,"SELECT i.id,i.slug,i.snapshot_key,i.published_revision,i.active_until FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id JOIN users u ON u.id=i.owner_id WHERE i.slug=? AND i.status='published' AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until>?) AND e.status='active' AND u.status='active'",&[s(slug),n(now_ms())]).await? else {return Ok(None)};
+    read_snapshot(env,&row).await
+}
+
 pub async fn render_invitation(req: Request, ctx: Ctx) -> Result<Response> {
     let slug=ctx.param("slug").cloned().unwrap_or_default();
-    let d=db(&ctx.env)?;
-    let Some(row)=q_one(&d,"SELECT i.id,i.slug,i.snapshot_key,i.published_revision,i.active_until FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id JOIN users u ON u.id=i.owner_id WHERE i.slug=? AND i.status='published' AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until>?) AND e.status='active' AND u.status='active'",&[s(&slug),n(now_ms())]).await? else {
+    let Some(snap)=live_snapshot(&ctx.env,&slug).await? else {
         return message_page(&ctx.env, &req, "Undangan tidak tersedia","Undangan ini belum dipublikasikan atau sudah tidak aktif.");
     };
-    let Some(snap)=read_snapshot(&ctx.env,&row).await? else { return message_page(&ctx.env, &req, "Tidak tersedia","Undangan belum siap."); };
     let vid=vs(&snap,"template_version_id");
     let Some(index)=load_index(&ctx.env,&vid,false).await? else { return message_page(&ctx.env, &req, "Tidak tersedia","Template undangan tidak ditemukan."); };
     let mut payload=snap["payload"].clone();
