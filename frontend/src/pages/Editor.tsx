@@ -221,13 +221,16 @@ export default function Editor() {
     mediaLock.current = true;
     setMediaBusy(true);
     try {
-      const blob = await optimizeImage(file);
+      const blob = await optimizeImage(file, async (pixels, quality) => {
+        const { default: encode } = await import("@jsquash/webp/encode.js");
+        return encode(pixels, { quality: Math.round(quality * 100) });
+      });
       const r = await api(`/api/invitations/${id}/media`, {
         raw: blob,
         contentType: "image/webp",
       });
       setD((d: any) => ({ ...d, media: [...d.media, r] }));
-      return r.url as string;
+      return { url: r.url as string, bytes: blob.size };
     } finally {
       mediaLock.current = false;
       setMediaBusy(false);
@@ -506,7 +509,9 @@ export default function Editor() {
               label="Foto sampul"
               value={get(data, "cover.photo")}
               onUpload={upload}
-              onChange={(v) => change(setPath(data, "cover.photo", v))}
+              onChange={(v) =>
+                change(setPath(latest.current.data, "cover.photo", v))
+              }
               testId="cover"
             />
           </Block>
@@ -884,6 +889,8 @@ function Block({
   );
 }
 
+type PhotoResult = { url: string; bytes: number };
+
 function ImageField({
   label,
   value,
@@ -893,10 +900,12 @@ function ImageField({
 }: {
   label: string;
   value?: string;
-  onUpload: (f: File) => Promise<string>;
+  onUpload: (f: File) => Promise<PhotoResult>;
   onChange: (v: string) => void;
   testId: string;
 }) {
+  const [result, setResult] = useState<PhotoResult>();
+  const [working, setWorking] = useState(false);
   const [err, setErr] = useState("");
   return (
     <div>
@@ -910,18 +919,24 @@ function ImageField({
           />
         )}
         <FilePick
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
           className="text-sm"
           data-testid={`upload-${testId}`}
           onChange={async (e) => {
             const f = e.target.files?.[0];
-            e.currentTarget.value = "";
+            const input = e.currentTarget;
             if (!f) return;
+            setWorking(true);
             setErr("");
             try {
-              onChange(await onUpload(f));
+              const uploaded = await onUpload(f);
+              setResult(uploaded);
+              onChange(uploaded.url);
             } catch (x: any) {
               setErr(x.message);
+            } finally {
+              input.value = "";
+              setWorking(false);
             }
           }}
         />
@@ -936,8 +951,17 @@ function ImageField({
         )}
       </div>
       <p className="mt-1 text-xs text-stone">
-        JPG, PNG, WebP · otomatis dikompres hingga maks. 1 MB.
+        {working ? (
+          <span role="status">Mengompres ke WebP dan mengunggah…</span>
+        ) : (
+          "JPG, PNG, WebP atau HEIC (jika didukung HP). Maks. 20 MB, dikonversi ke WebP hingga 1 MB."
+        )}
       </p>
+      {result && result.url === value && !working && (
+        <p role="status" className="mt-1 text-xs text-ember">
+          WebP tersimpan · {Math.ceil(result.bytes / 1024)} KB
+        </p>
+      )}
       {err && (
         <p role="alert" className="mt-1 text-xs text-ember">
           {err}
@@ -957,7 +981,7 @@ function ListEditor({
   items: any[];
   cfg: (typeof LISTS)[string];
   onChange: (v: any[]) => void;
-  upload: (f: File) => Promise<string>;
+  upload: (f: File) => Promise<PhotoResult>;
   testId: string;
 }) {
   return (

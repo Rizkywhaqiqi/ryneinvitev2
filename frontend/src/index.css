@@ -318,6 +318,8 @@ dialog::backdrop {
   margin-top: 4px;
 }
 .editor-shell {
+  height: 100vh;
+  overflow: hidden;
   height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -356,6 +358,8 @@ dialog::backdrop {
   background: var(--pearl);
 }
 .editor-form {
+  position: relative;
+  min-height: 0;
   grid-area: form;
   background: white;
   overflow: auto;
@@ -363,7 +367,19 @@ dialog::backdrop {
   overflow-wrap: anywhere;
   scroll-padding: 20px;
 }
+.editor-stage > :last-child {
+  min-height: 0;
+  overflow: hidden;
+}
+.editor-stage .phone {
+  height: min(76dvh, 826px);
+}
+.editor-stage .phone iframe {
+  height: 100%;
+  max-height: none;
+}
 .editor-stage {
+  min-height: 0;
   grid-area: stage;
   display: flex;
   flex-direction: column;

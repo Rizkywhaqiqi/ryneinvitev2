@@ -233,42 +233,61 @@ export default function InvitationFrame({
       .catch(() => {});
   }, [loaded, live?.slug, live?.guestToken]);
 
-  const [scale, scaleTo] = useState(1);
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ scale: 1, height: 800 });
   useEffect(() => {
-    const f = ref.current;
-    if (!width || !f?.parentElement) {
-      scaleTo(1);
-      return;
-    }
-    const ro = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width)
-        scaleTo(Math.min(1, entry.contentRect.width / width));
+    if (!width || !box.current) return;
+    const ro = new ResizeObserver(([{ contentRect }]) => {
+      if (!contentRect.width || !contentRect.height) return;
+      const scale = Math.min(1, contentRect.width / width);
+      setSize({ scale, height: Math.ceil(contentRect.height / scale) });
     });
-    ro.observe(f.parentElement);
+    ro.observe(box.current);
     return () => ro.disconnect();
   }, [width]);
+  // Transforms do not shrink the layout box. Reserve only the visible area.
   return (
-    <iframe
+    <div
+      ref={box}
       style={
         width
           ? {
-              width: width + "px",
-              maxWidth: "none",
-              height: "min(74dvh,810px)",
-              transformOrigin: "top left",
-              transform: "scale(" + scale + ")",
+              position: "relative",
+              width: "100%",
+              maxWidth: width,
+              aspectRatio: width + " / " + (width === 768 ? 1024 : 800),
+              maxHeight: "min(74dvh,810px,100%)",
+              overflow: "hidden",
+              margin: "auto",
             }
-          : undefined
+          : { display: "contents" }
       }
-      ref={ref}
-      data-testid={testId || "invitation-frame"}
-      title={title}
-      src={frameSrc}
-      className={className}
-      sandbox="allow-scripts"
-      allow="autoplay; clipboard-write"
-      referrerPolicy="no-referrer"
-      loading="lazy"
-    />
+    >
+      <iframe
+        style={
+          width
+            ? {
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width,
+                maxWidth: "none",
+                height: size.height,
+                transformOrigin: "top left",
+                transform: "scale(" + size.scale + ")",
+              }
+            : undefined
+        }
+        ref={ref}
+        data-testid={testId || "invitation-frame"}
+        title={title}
+        src={frameSrc}
+        className={className}
+        sandbox="allow-scripts"
+        allow="autoplay; clipboard-write"
+        referrerPolicy="no-referrer"
+        loading="lazy"
+      />
+    </div>
   );
 }

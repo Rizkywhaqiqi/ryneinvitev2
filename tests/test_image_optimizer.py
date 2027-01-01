@@ -46,6 +46,23 @@ with sync_playwright() as p:
         try{await optimizeImage(bad);checks.push(false)}catch{checks.push(true)}
       }
       bmp.close();
+      // Emulate a phone without ImageBitmap and without a native WebP encoder.
+      const native=HTMLCanvasElement.prototype.toBlob;
+      window.createImageBitmap=undefined;
+      const small=document.createElement("canvas");
+      small.width=120; small.height=80;
+      const camera=new File([await new Promise(r=>small.toBlob(r,"image/jpeg"))],"camera.jpg");
+      HTMLCanvasElement.prototype.toBlob=function(cb){native.call(this,cb,"image/png")};
+      let calls=0;
+      const mobile=await optimizeImage(camera,async (pixels,quality)=>{
+        calls++;
+        checks.push(pixels.width===120 && pixels.height===80);
+        small.getContext("2d").putImageData(pixels,0,0);
+        return (await new Promise(r=>native.call(small,r,"image/webp",quality))).arrayBuffer();
+      });
+      checks.push(calls===1, mobile.type==="image/webp", (await mobile.slice(8,12).text())==="WEBP");
+      try {await optimizeImage(camera,()=>original.arrayBuffer());checks.push(false)}catch{checks.push(true)}
+      HTMLCanvasElement.prototype.toBlob=native;
       return {checks,original:original.size,optimized:optimized.size,dimensions:[out.width,out.height],alpha};
     }""", module_url)
     browser.close()
