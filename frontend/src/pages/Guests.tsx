@@ -84,7 +84,7 @@ export default function Guests() {
           [
             "Check-in",
             d.items.filter((g: any) => g.checked_in_at).length +
-              (d.qr_limit != null ? " / " + d.qr_limit : ""),
+              (d.qr_enabled ? " / " + (d.qr_limit ?? 10000) : ""),
           ],
         ].map(([label, val]) => (
           <div key={label}>
@@ -143,7 +143,7 @@ export default function Guests() {
       <div className="mt-4 flex items-center justify-between text-sm text-stone">
         <span data-testid="guest-count">
           {d.items.length} tamu
-          {d.guest_limit != null ? ` dari ${d.guest_limit}` : ""}
+          {` dari ${d.guest_limit ?? 1000}`}
         </span>
         <a
           className="btn-ghost py-2"

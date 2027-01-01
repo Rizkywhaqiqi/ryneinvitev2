@@ -53,6 +53,7 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
     if key.map(|k| k.len()<16 || k.len()>80 || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'-')).unwrap_or(false) {
         return err(400,"Identitas checkout tidak valid");
     }
+    if service.is_empty() && body.invitation_id.is_some(){return err(400,"Pilih layanan tambahan")}
     let pending = q_one(&d, "SELECT COUNT(*) AS c FROM orders WHERE user_id = ? AND status = 'pending' AND expires_at > ?", &[s(&u.id), n(now_ms())]).await?.map(|r| vi(&r, "c")).unwrap_or(0);
     let referral = match body.referral_code.as_deref().map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty()) {
         Some(code) => match q_one(&d, "SELECT user_id FROM referral_codes WHERE code = ?", &[s(&code)]).await? {
@@ -84,6 +85,9 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
             (service=="qr" && (vi(&inv,"qr_enabled")!=1 || voi(&inv,"active_until").is_some_and(|v|v<=now_ms()))) ||
             (service=="renew" && voi(&inv,"active_until").is_none_or(|v|v>now_ms())){return err(403,"Layanan tidak berlaku untuk undangan ini")}
         normal=vi(&offer,"amount");launch=normal;unit_price=normal;quantity=vi(&offer,"quantity");
+        if service=="qr" && voi(&inv,"qr_limit").unwrap_or(10000)+quantity>voi(&inv,"guest_limit").unwrap_or(1000).min(10000){
+            return err(409,"Kuota tiket tidak boleh melampaui kapasitas daftar tamu.")
+        }
         if Some(normal)!=body.expected_amount||Some(quantity)!=body.expected_quantity{return err(409,"Harga berubah. Muat ulang penawaran.")}
     }
     if let Some(code)=&coupon {

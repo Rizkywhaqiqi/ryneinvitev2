@@ -26,7 +26,7 @@ export function Extra({ inv, offers }: { inv: any; offers: any[] }) {
     <>
       {offers
         .filter((o) =>
-          o.service === "qr" ? !!inv.qr_enabled && !expired : expired,
+          o.service === "qr" ? !!inv.qr_enabled && !expired && (inv.qr_limit ?? 10000)+o.quantity<=Math.min(10000,inv.guest_limit??1000) : expired,
         )
         .map((o) => (
           <button

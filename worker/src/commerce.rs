@@ -42,6 +42,7 @@ pub async fn configure(mut req:Request,ctx:Ctx)->Result<Response>{
     let action=vs(&b,"action");let key=vs(&b,"key").trim().to_string();
     let value=vi(&b,"value");let qty=vi(&b,"quantity");
     let now=now_iso();
+    if key.is_empty()||key.len()>254{return err(400,"Periksa identitas pengaturan")}
     let changed=match action.as_str(){
         "rate" if (0..=100).contains(&value)=>exec(&d,"INSERT INTO partner_rates SELECT id,? FROM users WHERE email=? AND status='active' ON CONFLICT(user_id) DO UPDATE SET percent=excluded.percent",&[n(value),s(&key.to_lowercase())]).await?,
         "offer" if matches!(key.as_str(),"qr"|"renew") && (1..=3650).contains(&qty) && (1..=100_000_000).contains(&value)=>exec(&d,"INSERT INTO service_prices VALUES(?,?,?,1) ON CONFLICT(service) DO UPDATE SET amount=excluded.amount,quantity=excluded.quantity,enabled=1",&[s(&key),n(qty),n(value)]).await?,

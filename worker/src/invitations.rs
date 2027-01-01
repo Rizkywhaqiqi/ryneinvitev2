@@ -101,7 +101,11 @@ pub async fn save(mut req: Request, ctx: Ctx) -> Result<Response> {
     if vs(&inv,"entitlement_status") == "revoked" { return err(403,"Hak undangan tidak aktif"); }
     if !crate::customer_data::validate_media(&d,&inv,&data).await? { return err(403,"Media bukan milik undangan atau tidak sesuai paket"); }
     let title = body.title.map(|t| t.trim().chars().take(100).collect::<String>()).filter(|t| !t.is_empty()).unwrap_or_else(|| vs(&inv, "title"));
-    exec(&d, "UPDATE invitations SET data_json = ?, title = ?, updated_at = ? WHERE id = ?", &[s(&raw), s(&title), s(&now_iso()), s(&id)]).await?;
+    let required:Vec<_>=crate::customer_data::media_refs(&data).into_iter()
+        .filter_map(|(url,_)|url.strip_prefix("/api/pub/").filter(|k|k.starts_with("media/"))).collect();
+    let result=exec(&d,"UPDATE invitations SET data_json=?,title=?,updated_at=? WHERE id=? AND deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM json_each(?) r WHERE NOT EXISTS(SELECT 1 FROM invitation_media m WHERE m.invitation_id=invitations.id AND m.r2_key=r.value))",
+        &[s(&raw),s(&title),s(&now_iso()),s(&id),s(&json!(required).to_string())]).await?;
+    if result==0{return err(409,"Media berubah. Muat ulang sebelum menyimpan.")}
     ok(json!({ "ok": true, "saved_at": now_iso(), "needs_republish": vs(&inv, "status") == "published" }))
 }
 
@@ -308,7 +312,7 @@ pub async fn public_guest(req: Request, ctx: Ctx) -> Result<Response> {
     let slug = ctx.param("slug").cloned().unwrap_or_default();
     let token = query_param(&req, "to").unwrap_or_default();
     if token.len() != 24 { return ok(json!({ "guest": null })); }
-    let mut row = q_one(&db(&ctx.env)?, "SELECT g.name, g.pax,g.pass_code,i.id,i.snapshot_key,i.published_revision,json_extract(e.package_snapshot,'$.qr_enabled') AS qr_enabled FROM guests g JOIN invitations i ON i.id = g.invitation_id JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE g.token = ? AND i.slug = ? AND i.status = 'published' AND EXISTS(SELECT 1 FROM invitation_entitlements e WHERE e.invitation_id=i.id AND e.status='active') AND EXISTS(SELECT 1 FROM users u WHERE u.id=i.owner_id AND u.status='active') AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until > ?)", &[s(&token), s(&slug), n(now_ms())]).await?;
+    let mut row = q_one(&db(&ctx.env)?, "SELECT g.name, g.pax,g.pass_code,i.id,i.slug,i.snapshot_key,i.published_revision,json_extract(e.package_snapshot,'$.qr_enabled') AS qr_enabled FROM guests g JOIN invitations i ON i.id = g.invitation_id JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE g.token = ? AND i.slug = ? AND i.status = 'published' AND EXISTS(SELECT 1 FROM invitation_entitlements e WHERE e.invitation_id=i.id AND e.status='active') AND EXISTS(SELECT 1 FROM users u WHERE u.id=i.owner_id AND u.status='active') AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until > ?)", &[s(&token), s(&slug), n(now_ms())]).await?;
     let pass=if let Some(g)=row.as_ref(){
         if pass_active(&ctx.env,g).await? { Some(vs(g,"pass_code")) } else {None}
     }else{None};
@@ -428,7 +432,7 @@ pub async fn checkin(mut req: Request, ctx: Ctx) -> Result<Response> {
     let code = guard!(bounded_json::<Scan>(&mut req).await).pass;
     if code.len()!=32 || !code.bytes().all(|b|b.is_ascii_hexdigit()) { return err(400,"Kode QR tidak valid"); }
     let d = db(&ctx.env)?;
-    let Some(inv)=q_one(&d,"SELECT i.id,i.status,i.snapshot_key,i.published_revision,e.status entitlement_status,json_extract(e.package_snapshot,'$.qr_enabled') qr_enabled FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE i.id=? AND (i.owner_id=? OR EXISTS(SELECT 1 FROM event_staff WHERE invitation_id=i.id AND user_id=?))",&[s(&id),s(&u.id),s(&u.id)]).await? else{return err(403,"Akses check-in tidak tersedia")};
+    let Some(inv)=q_one(&d,"SELECT i.id,i.slug,i.status,i.snapshot_key,i.published_revision,e.status entitlement_status,json_extract(e.package_snapshot,'$.qr_enabled') qr_enabled FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE i.id=? AND (i.owner_id=? OR EXISTS(SELECT 1 FROM event_staff WHERE invitation_id=i.id AND user_id=?))",&[s(&id),s(&u.id),s(&u.id)]).await? else{return err(404,"Undangan tidak ditemukan")};
     if vs(&inv,"status")!="published" || vs(&inv,"entitlement_status")!="active" || !pass_active(&ctx.env,&inv).await? {
         return err(403,"Check-in tidak aktif pada terbitan ini");
     }
@@ -466,6 +470,7 @@ pub async fn manage(mut req:Request,ctx:Ctx)->Result<Response>{
     if vs(&inv,"entitlement_status")!="active"{return err(403,"Hak undangan tidak aktif")}
     let b=guard!(bounded_json::<Value>(&mut req).await);
     let gid=vs(&b,"id");
+    if gid.len()>100{return err(400,"ID tidak valid")}
     let action=vs(&b,"action");
     match action.as_str(){
         "edit"=>{
