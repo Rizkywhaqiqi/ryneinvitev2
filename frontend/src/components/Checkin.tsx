@@ -61,6 +61,7 @@ export default function Checkin({
   const video = useRef<HTMLVideoElement>(null),
     photo = useRef<HTMLInputElement>(null),
     panel = useRef<HTMLElement>(null);
+  const [ready, showCamera] = useState(false);
   const [camera, start] = useState(false),
     [mode, tab] = useState("scan"),
     [focus, expand] = useState(false);
@@ -93,7 +94,11 @@ export default function Checkin({
           note("Nama tidak ditemukan. Periksa ejaan atau pilih acara lain.");
       } else choose({ guest: r, body });
     } catch (e: any) {
-      note(e.message);
+      note(
+        e.status
+          ? e.message
+          : "Tidak dapat memeriksa tiket. Periksa koneksi dan coba lagi.",
+      );
     } finally {
       lock(false);
     }
@@ -109,7 +114,10 @@ export default function Checkin({
     void inspect({ pass: raw.slice(3) });
   }
   useEffect(() => {
-    if (!camera) return;
+    if (!camera) {
+      showCamera(false);
+      return;
+    }
     let stopped = false,
       stream: MediaStream | undefined,
       timer = 0;
@@ -133,6 +141,8 @@ export default function Checkin({
         if (!v || stopped) return close();
         v.srcObject = stream;
         await v.play();
+        if (stopped) return;
+        showCamera(true);
         const { default: read } = await import("jsqr");
         const tick = () => {
           if (stopped) return;
@@ -171,7 +181,10 @@ export default function Checkin({
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") expand(false);
+      if (e.key === "Escape") {
+        start(false);
+        expand(false);
+      }
     };
     window.addEventListener("keydown", esc);
     return () => {
@@ -240,10 +253,12 @@ export default function Checkin({
   const guest = ticket?.guest;
   return (
     <section
+      id="scanner"
       ref={panel}
+      style={{ scrollMarginTop: "6rem", overflowWrap: "anywhere" }}
       className={
         focus
-          ? "fixed inset-0 z-[1000] bg-[#faf8f4] overflow-auto p-4"
+          ? "fixed inset-0 z-[1000] bg-[#faf8f4] overflow-auto px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
           : "glass mt-5 p-4 md:p-7"
       }
     >
@@ -255,11 +270,27 @@ export default function Checkin({
             </p>
             <h2 className="font-display text-3xl">Check-in tamu</h2>
           </div>
-          <button className="btn-ghost" onClick={() => expand(!focus)}>
+          <button
+            className="btn-ghost"
+            aria-pressed={focus}
+            onClick={() => {
+              if (focus) start(false);
+              expand(!focus);
+            }}
+          >
             {focus ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
             {focus ? "Tutup" : "Fokus"}
           </button>
         </div>
+        {busy && <p role="status">Memproses…</p>}
+        {notice && (
+          <p
+            role="alert"
+            className="p-4 rounded-xl text-sm text-amber-950 bg-amber-50"
+          >
+            {notice}
+          </p>
+        )}
         {done ? (
           <div
             role="status"
@@ -268,12 +299,28 @@ export default function Checkin({
             <CircleCheck className="mx-auto" size={40} />
             <strong>Berhasil check-in</strong>
             <p>{done}</p>
-            <button className="btn-primary" onClick={() => reset()}>
-              Tamu berikutnya
+            <button
+              className="btn-primary"
+              onClick={() => {
+                reset();
+                start(true);
+              }}
+            >
+              Pindai tiket berikutnya
+            </button>
+            <button className="py-2 underline" onClick={() => reset()}>
+              Pilih cara lain
             </button>
           </div>
         ) : guest ? (
-          <div className="grid gap-4 rounded-2xl p-5 bg-white border">
+          <div
+            className={
+              "grid gap-4 rounded-2xl p-5 border " +
+              (guest.checked_at || guest.full
+                ? "bg-amber-50 border-amber-300 text-amber-950"
+                : "bg-white border-emerald-200")
+            }
+          >
             <p className="font-semibold text-sm">
               {guest.checked_at
                 ? "Sudah check-in · " +
@@ -306,12 +353,32 @@ export default function Checkin({
               <>
                 <div className="relative rounded-3xl overflow-hidden bg-[#172c29] text-white text-center">
                   {camera ? (
-                    <video
-                      muted
-                      playsInline
-                      ref={video}
-                      className="w-full h-[min(45dvh,360px)] object-contain"
-                    />
+                    <div className="relative mb-3 overflow-hidden">
+                      <video
+                        muted
+                        playsInline
+                        ref={video}
+                        className="w-full h-[min(45dvh,360px)] object-contain"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 grid place-items-center pointer-events-none"
+                      >
+                        {ready && (
+                          <div className="w-[min(50vw,29dvh)] aspect-square rounded-2xl border-2 border-emerald-200 shadow-[0_0_0_999px_rgba(0,0,0,0.28)]" />
+                        )}
+                      </div>
+                      <p
+                        role="status"
+                        className="absolute inset-x-0 bottom-1 text-xs text-white"
+                      >
+                        <span className="rounded-full bg-black/70 px-3 py-1">
+                          {ready
+                            ? "Posisikan QR di tengah"
+                            : "Izinkan kamera di browser…"}
+                        </span>
+                      </p>
+                    </div>
                   ) : (
                     <div className="p-7 grid justify-items-center gap-3">
                       <ScanLine
@@ -416,7 +483,7 @@ export default function Checkin({
                 {list.map((g) => (
                   <button
                     key={g.id}
-                    className="text-left rounded-xl border bg-white p-4"
+                    className="text-left rounded-xl border bg-white p-4 hover:border-emerald-600 focus-visible:ring-2"
                     onClick={() => inspect({ guest_id: g.id! })}
                   >
                     <b>{g.name}</b> · {g.pax} orang{" "}
@@ -437,15 +504,6 @@ export default function Checkin({
               </>
             )}
           </fieldset>
-        )}
-        {busy && <p role="status">Memproses…</p>}
-        {notice && (
-          <p
-            role="alert"
-            className="p-4 rounded-xl text-sm text-amber-950 bg-amber-50"
-          >
-            {notice}
-          </p>
         )}
       </div>
     </section>

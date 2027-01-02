@@ -249,19 +249,7 @@ function Templates() {
           <p className="font-semibold">Impor Master Template (ZIP)</p>
           <p className="text-sm text-stone">
             Divalidasi, dikarantina, lalu perlu disetujui sebelum dapat
-            dipublikasikan. Lihat{" "}
-            <a
-              className="underline"
-              href="/docs/TEMPLATE_CONTRACT.md"
-              target="_blank"
-            >
-              kontrak template
-            </a>{" "}
-            dan{" "}
-            <a className="underline" href="/docs/serat-1.0.0-example.zip">
-              contoh master
-            </a>
-            .
+            dipublikasikan.
           </p>
         </div>
         <FilePick

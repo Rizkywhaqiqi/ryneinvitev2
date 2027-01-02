@@ -17,6 +17,7 @@ function Personal({ slug, token }: { slug: string; token?: string }) {
     [msg, note] = useState(""),
     [zoom, enlarge] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const sequence = useRef(0);
   const code = ticket?.pass;
   const used = ticket?.checked_at;
   useEffect(() => {
@@ -39,13 +40,16 @@ function Personal({ slug, token }: { slug: string; token?: string }) {
   }, [code, used]);
   async function refresh() {
     if (!token) return;
+    const n = ++sequence.current;
     try {
       const r = await api(
         "/api/public/inv/" + slug + "/guest?to=" + encodeURIComponent(token),
       );
+      if (n !== sequence.current) return;
       store(r.pass ? r : null);
       note("");
     } catch {
+      if (n !== sequence.current) return;
       note("Status belum diperbarui. Periksa koneksi internet.");
     }
   }
@@ -67,7 +71,14 @@ function Personal({ slug, token }: { slug: string; token?: string }) {
       <InvitationFrame
         src={"/api/render/inv/" + slug}
         title="Undangan"
-        live={{ slug, guestToken: token, onTicket: store, openTicket: open }}
+        live={{
+          slug,
+          guestToken: token,
+          onTicket: (t) => {
+            if (!sequence.current) store(t);
+          },
+          openTicket: open,
+        }}
         className="fixed inset-0 h-full w-full border-0 bg-white"
         testId="public-invitation-frame"
       />
@@ -105,12 +116,14 @@ function Personal({ slug, token }: { slug: string; token?: string }) {
                 <X size={20} />
               </button>
               <p className="text-xs uppercase tracking-[.22em]">Tiket masuk</p>
-              <h2 className="font-display text-3xl mt-2 break-words">
+              <h2 className="font-display text-3xl mt-2 px-4 [overflow-wrap:anywhere]">
                 {ticket.title}
               </h2>
             </div>
-            <div className="p-4 grid gap-2 justify-items-center">
-              <strong className="break-all">{ticket.guest.name}</strong>
+            <div className="p-4 grid grid-cols-1 gap-2 justify-items-center [overflow-wrap:anywhere]">
+              <strong className="max-w-full break-words">
+                {ticket.guest.name}
+              </strong>
               <p>Untuk {ticket.guest.pax} orang</p>
               {used ? (
                 <div className="bg-emerald-50 text-emerald-900 rounded-xl p-5">
@@ -124,6 +137,7 @@ function Personal({ slug, token }: { slug: string; token?: string }) {
                   {img && (
                     <>
                       <button
+                        className={zoom ? "w-full" : "max-w-full"}
                         aria-label={zoom ? "Perkecil QR" : "Perbesar QR"}
                         onClick={() => enlarge(!zoom)}
                       >
@@ -133,6 +147,11 @@ function Personal({ slug, token }: { slug: string; token?: string }) {
                           className={zoom ? "w-full" : "w-56 max-w-full"}
                         />
                       </button>
+                      <small className="text-stone">
+                        {zoom
+                          ? "Ketuk untuk memperkecil"
+                          : "Ketuk QR untuk memperbesar"}
+                      </small>
                       <a
                         className="btn-primary"
                         download="tiket-ryne.gif"

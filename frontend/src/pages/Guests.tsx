@@ -1,6 +1,6 @@
 import { GuestTools } from "../components/GuestTools";
 import Checkin from "../components/Checkin";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, apiUrl, dateID } from "../lib/api";
 
@@ -11,6 +11,9 @@ const ATT: Record<string, string> = {
 };
 export default function Guests() {
   const { id } = useParams();
+  return <GuestList key={id} id={id!} />;
+}
+function GuestList({ id }: { id: string }) {
   const [params] = useSearchParams();
   const qr = params.get("tab") === "qr";
   const [scanner, toggle] = useState(false);
@@ -20,10 +23,32 @@ export default function Guests() {
   const [msg, setMsg] = useState("");
   const [q, search] = useState(""),
     [filter, select] = useState("");
-  const load = () =>
-    api(`/api/invitations/${id}/guests`)
-      .then(setD)
-      .catch((e) => setMsg(e.message));
+  const request = useRef(0);
+  const [loading, fetching] = useState(false);
+  const [error, fail] = useState("");
+  async function load() {
+    const current = ++request.current;
+    fetching(true);
+    try {
+      const updated = await api("/api/invitations/" + id + "/guests");
+      if (current === request.current) {
+        setD(updated);
+        fail("");
+      }
+    } catch (e: any) {
+      if (current === request.current)
+        fail(
+          e.status
+            ? e.message
+            : "Koneksi terputus. Periksa jaringan lalu coba lagi.",
+        );
+    } finally {
+      if (current === request.current) fetching(false);
+    }
+  }
+  useEffect(() => {
+    toggle(false);
+  }, [qr]);
   useEffect(() => {
     load();
   }, [id]);
@@ -39,7 +64,18 @@ export default function Guests() {
     }
   };
   if (!d)
-    return <p className="p-24 text-center text-stone">{msg || "Memuat…"}</p>;
+    return (
+      <div role="status" className="mx-auto max-w-lg text-center p-8">
+        {error || "Memuat daftar tamu…"}
+        {error && (
+          <div className="mt-4">
+            <button className="btn-primary" onClick={load} disabled={loading}>
+              Coba lagi
+            </button>
+          </div>
+        )}
+      </div>
+    );
   const history = d.items
     .filter((g: any) => g.checked_in_at)
     .sort(
@@ -73,6 +109,17 @@ export default function Guests() {
       <h1 className="display mt-3 text-5xl">
         {qr ? "Tiket QR & check-in" : "Kelola tamu"}
       </h1>
+      {error && (
+        <p
+          role="alert"
+          className="my-4 rounded-xl p-4 bg-amber-50 text-amber-950"
+        >
+          {error} Data terakhir masih ditampilkan.{" "}
+          <button className="underline" onClick={load} disabled={loading}>
+            Coba lagi
+          </button>
+        </p>
+      )}
       {d.qr_enabled && (
         <nav className="mt-5 flex flex-wrap gap-2">
           <Link className={"chip " + (!qr ? "chip-on" : "")} to={"/tamu/" + id}>
@@ -127,8 +174,8 @@ export default function Guests() {
               <h2 className="font-display text-3xl">
                 {d.qr_active ? "Tiket aktif" : "Tiket belum aktif"}
               </h2>
-              <button className="chip" onClick={load}>
-                Perbarui data
+              <button className="chip" onClick={load} disabled={loading}>
+                {loading ? "Memperbarui…" : "Perbarui data"}
               </button>
             </div>
             <p className="text-sm my-3">
@@ -144,13 +191,21 @@ export default function Guests() {
             />
             <p className="text-sm mt-2">
               {Math.max(0, (d.qr_limit ?? 10000) - history.length)} check-in
-              tersisa · {d.items.length - history.length} undangan belum masuk
+              tersisa · {d.items.length - history.length} rombongan belum masuk
             </p>
             <div className="flex gap-2 flex-wrap mt-4">
               {d.qr_active && (
                 <button
                   className="btn-primary"
-                  onClick={() => toggle(!scanner)}
+                  onClick={() => {
+                    toggle(!scanner);
+                    if (!scanner)
+                      requestAnimationFrame(() =>
+                        document
+                          .getElementById("scanner")
+                          ?.scrollIntoView({ block: "start" }),
+                      );
+                  }}
                 >
                   {scanner ? "Tutup pemindai" : "Buka pemindai"}
                 </button>
@@ -176,7 +231,7 @@ export default function Guests() {
             {history.map((g: any) => (
               <div
                 key={g.id}
-                className="flex flex-wrap items-center justify-between py-3 gap-2 border-b"
+                className="flex flex-wrap items-center justify-between py-3 gap-2 border-b [overflow-wrap:anywhere]"
               >
                 <div className="break-words">
                   <strong>{g.name}</strong> · {g.pax} orang
