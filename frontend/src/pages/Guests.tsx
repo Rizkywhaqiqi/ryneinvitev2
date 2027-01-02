@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { GuestTools } from "../components/GuestTools";
 import Checkin from "../components/Checkin";
 import { useEffect, useState, useRef } from "react";
@@ -103,8 +104,11 @@ function GuestList({ id }: { id: string }) {
     `https://wa.me/${(g.phone || "").replace(/\D/g, "").replace(/^0/, "62")}?text=${encodeURIComponent(`Kepada Yth. ${g.name},\n\nDengan hormat, kami mengundang Anda melalui tautan berikut:\n${link(g.token)}`)}`;
   return (
     <div className="mx-auto max-w-6xl px-6 pt-12">
-      <Link to="/dashboard" className="text-sm text-stone">
-        ← Dasbor
+      <Link
+        to="/dashboard"
+        className="inline-flex items-center gap-1.5 text-sm text-stone"
+      >
+        <ArrowLeft size={16} aria-hidden="true" /> Dasbor
       </Link>
       <h1 className="display mt-3 text-5xl">
         {qr ? "Tiket QR & check-in" : "Kelola tamu"}

@@ -130,7 +130,7 @@ const PAGES: Record<string, { title: string; body: [string, string][] }> = {
       ],
       [
         "Status",
-        "Lihat persentase komisi di Dasbor → Referral. Untuk mitra aktif, komisi dihitung dari pembayaran bersih dengan kode referral yang valid. Saldo ditahan saat pencairan diajukan dan dikembalikan jika permintaan ditolak.",
+        "Lihat persentase komisi pada menu Referral di dasbor. Untuk mitra aktif, komisi dihitung dari pembayaran bersih dengan kode referral yang valid. Saldo ditahan saat pencairan diajukan dan dikembalikan jika permintaan ditolak.",
       ],
     ],
   },

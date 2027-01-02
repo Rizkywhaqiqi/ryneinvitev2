@@ -1,3 +1,4 @@
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import Demo from "../components/Demo";
 import { useApp } from "../lib/app";
 import {
@@ -139,8 +140,11 @@ export default function Studio() {
       <aside
         className={`min-h-0 overflow-y-auto border-r border-mist bg-white p-4 sm:p-6 lg:block ${preview ? "hidden" : ""}`}
       >
-        <Link to="/admin/template" className="text-sm text-stone">
-          ← Template
+        <Link
+          to="/admin/template"
+          className="inline-flex items-center gap-1.5 text-sm text-stone"
+        >
+          <ArrowLeft size={16} aria-hidden="true" /> Template
         </Link>
         <h1 className="display mt-3 text-4xl">{t.name}</h1>
         <p className="text-sm text-stone">
@@ -377,8 +381,8 @@ export default function Studio() {
             <p className="eyebrow mt-8">Hotspot (relatif terhadap lapisan)</p>
             {hotspots.map((h) => (
               <div key={h.id} className="mt-2 grid grid-cols-4 gap-1.5 text-xs">
-                <span className="col-span-4">
-                  {h.id} → {h.slot}
+                <span className="col-span-4 flex items-center gap-1">
+                  {h.id} <ArrowRight size={14} aria-hidden="true" /> {h.slot}
                 </span>
                 {["x", "y", "w", "h"].map((k) => (
                   <input
