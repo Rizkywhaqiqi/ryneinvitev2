@@ -68,7 +68,7 @@ assert val("SELECT count(*) FROM invitation_entitlements WHERE id IN ('renew','a
 q("UPDATE invitations SET status='published' WHERE id='ev'")
 q(sql('invitations','INSERT INTO guests(id,invitation_id,name,phone,group_name,pax,token,pass_code,created_at) SELECT value'),('ev','x',json.dumps([['g','Name',None,None,2,'tok','pass']])))
 scan=sql('invitations','INSERT INTO checkins(')
-args=('entry','test-b','x','ev','test-b','test-b',1,1,'g','pass')
+args=('entry','test-b','x','ev','test-b','test-b',1,1,'g','pass','Name',2)
 assert q(scan,args).rowcount==0
 q("INSERT INTO event_staff VALUES('ev','test-b','x')")
 assert q(scan,args).rowcount==1

@@ -123,11 +123,13 @@ export async function readGuests(file: File) {
   return rows;
 }
 export function GuestTools({
+  qr,
   id,
   data,
   reload,
 }: {
   id: string;
+  qr: boolean;
   data: any;
   reload: () => Promise<void>;
 }) {
@@ -163,74 +165,77 @@ export function GuestTools({
   }
   return (
     <div className="mt-5 grid gap-3">
-      {!data.qr_active && (
+      {!qr && !data.qr_active && (
         <p className="text-sm text-stone">
           {!data.qr_enabled
             ? "Paket ini tidak menyertakan tiket QR."
             : "Untuk membuka pemindaian, aktifkan tiket QR dan terbitkan ulang undangan yang masih aktif."}
         </p>
       )}
-      <div className="grid gap-3 md:grid-cols-2">
-        <details className="glass min-w-0 p-5">
-          <summary className="cursor-pointer font-semibold">
-            Impor Excel atau CSV
-          </summary>
-          <p className="my-3 text-sm">
-            Gunakan lembar pertama dengan urutan Nama, Telepon, Grup, Jumlah.
-            Simpan nomor sebagai teks. Maksimal 200 baris.
-          </p>
-          <a
-            className="underline"
-            download="tamu.csv"
-            href="data:text/csv;charset=utf-8,Nama%2CTelepon%2CGrup%2CJumlah%0A"
-          >
-            Unduh format CSV
-          </a>
-          <input
-            className="field mt-3"
-            type="file"
-            accept=".xlsx,.csv"
-            disabled={busy}
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              set([]);
-              note("");
-              if (f)
-                try {
-                  set(await readGuests(f));
-                } catch (e: any) {
-                  note(e.message);
-                }
-            }}
-          />
-          {!!rows.length && (
-            <>
-              <ol className="my-3 max-h-52 overflow-auto">
-                {rows.map((r, i) => (
-                  <li key={i}>
-                    {r.name} · {r.phone} · {r.group_name} · {r.pax} orang
-                  </li>
-                ))}
-              </ol>
-              <button
-                className="btn-primary"
-                disabled={busy}
-                onClick={() => act({ action: "import", rows })}
-              >
-                Impor {rows.length} tamu
-              </button>
-            </>
-          )}
-        </details>
-        {(data.qr_enabled || data.staff?.length > 0) && (
+      <div className="grid gap-3">
+        {!qr && (
           <details className="glass min-w-0 p-5">
             <summary className="cursor-pointer font-semibold">
-              Petugas masuk · {data.staff?.length || 0}
+              Impor Excel atau CSV
             </summary>
             <p className="my-3 text-sm">
-              Gunakan email akun RyneInvite. Petugas hanya dapat memindai tiket
-              acara ini dari menu Petugas.
+              Gunakan lembar pertama dengan urutan Nama, Telepon, Grup, Jumlah.
+              Simpan nomor sebagai teks. Maksimal 200 baris.
+            </p>
+            <a
+              className="underline"
+              download="tamu.csv"
+              href="data:text/csv;charset=utf-8,Nama%2CTelepon%2CGrup%2CJumlah%0A"
+            >
+              Unduh format CSV
+            </a>
+            <input
+              className="field mt-3"
+              type="file"
+              accept=".xlsx,.csv"
+              disabled={busy}
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                set([]);
+                note("");
+                if (f)
+                  try {
+                    set(await readGuests(f));
+                  } catch (e: any) {
+                    note(e.message);
+                  }
+              }}
+            />
+            {!!rows.length && (
+              <>
+                <ol className="my-3 max-h-52 overflow-auto">
+                  {rows.map((r, i) => (
+                    <li key={i}>
+                      {r.name} · {r.phone} · {r.group_name} · {r.pax} orang
+                    </li>
+                  ))}
+                </ol>
+                <button
+                  className="btn-primary"
+                  disabled={busy}
+                  onClick={() => act({ action: "import", rows })}
+                >
+                  Impor {rows.length} tamu
+                </button>
+              </>
+            )}
+          </details>
+        )}
+        {((qr && data.qr_enabled) ||
+          (!data.qr_enabled && data.staff?.length > 0)) && (
+          <details className="glass min-w-0 p-5">
+            <summary className="cursor-pointer font-semibold">
+              Petugas check-in · {data.staff?.length || 0}
+            </summary>
+            <p className="my-3 text-sm">
+              Gunakan email akun RyneInvite. Petugas dapat mencari nama dan
+              memeriksa tiket untuk acara ini dari menu Petugas.
             </p>
             <form
               className="flex flex-wrap gap-2"
@@ -259,7 +264,10 @@ export function GuestTools({
                 <button
                   className="chip"
                   disabled={busy}
-                  onClick={() => act({ action: "revoke", id: s.id })}
+                  onClick={() =>
+                    window.confirm("Cabut akses petugas ini?") &&
+                    act({ action: "revoke", id: s.id })
+                  }
                 >
                   Cabut akses
                 </button>
@@ -358,7 +366,14 @@ export function Assignments() {
           {i.title}
         </button>
       ))}
-      {id && <Checkin key={id} id={id} reload={async () => {}} />}
+      {id && (
+        <Checkin
+          key={id}
+          title={items.find((i) => i.id === id)?.title}
+          id={id}
+          reload={async () => {}}
+        />
+      )}
     </div>
   );
 }

@@ -96,6 +96,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .put_async("/api/admin/support/:id", support::resolve)
         .get_async("/api/admin/emails", admin::email_queue)
         .put_async("/api/invitations/:id/wishes/:wid", invitations::moderate)
+        .post_async("/api/invitations/:id/checkin-preview", invitations::checkin)
         .post_async("/api/invitations/:id/checkin", invitations::checkin)
         .get_async("/api/me/commerce", commerce::portal)
         .post_async("/api/me/withdraw", commerce::withdraw)

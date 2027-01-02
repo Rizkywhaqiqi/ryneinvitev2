@@ -130,6 +130,12 @@ export default function Editor() {
       setD(r);
       setData(r.invitation.data_json);
       setTitle(r.invitation.title);
+      if (location.hash === "#tiket-qr")
+        requestAnimationFrame(() =>
+          document
+            .getElementById("tiket-qr")
+            ?.scrollIntoView({ block: "center" }),
+        );
       setLoadError("");
     });
   useEffect(() => {
@@ -314,6 +320,7 @@ export default function Editor() {
     ...(d.theme.background_photo ? ["Latar belakang undangan"] : []),
     ...(fields.includes("gift") ? ["Kirim hadiah"] : []),
     "Dress code",
+    ...(inv.qr_enabled ? ["Tiket QR & check-in"] : []),
     "RSVP & musik",
     "Bagian opsional",
     "Media",
@@ -626,20 +633,41 @@ export default function Editor() {
               />
             </label>
           </Block>
+          {!!inv.qr_enabled && (
+            <Block title="Tiket QR & check-in">
+              <div id="tiket-qr" className="scroll-mt-24">
+                <label className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={!!data.guestpass?.enabled}
+                    onChange={(e) =>
+                      change(
+                        setPath(data, "guestpass.enabled", e.target.checked),
+                      )
+                    }
+                  />
+                  Aktifkan tiket QR untuk setiap tautan pribadi
+                  {inv.qr_limit != null
+                    ? " · " + inv.qr_limit + " check-in"
+                    : ""}
+                </label>
+                <p className="text-sm mt-2">
+                  Simpan dan terbitkan perubahan. Lalu tambahkan tamu dan
+                  bagikan tautan pribadi. Tautan umum tidak menampilkan QR.
+                </p>
+                <button
+                  type="button"
+                  className="underline text-sm"
+                  onClick={async () => {
+                    if (await save()) navigate("/tamu/" + id + "?tab=qr");
+                  }}
+                >
+                  Simpan draf dan kelola tiket
+                </button>
+              </div>
+            </Block>
+          )}
           <Block title="RSVP & musik">
-            {!!inv.qr_enabled && (
-              <label className="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  checked={!!data.guestpass?.enabled}
-                  onChange={(e) =>
-                    change(setPath(data, "guestpass.enabled", e.target.checked))
-                  }
-                />
-                Tiket QR untuk tautan tamu pribadi
-                {inv.qr_limit != null ? " · " + inv.qr_limit + " check-in" : ""}
-              </label>
-            )}
             <label className="flex items-center gap-3">
               <input
                 type="checkbox"

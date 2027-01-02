@@ -322,6 +322,16 @@ function MyInvitations() {
                     Status pembayaran
                   </Link>
                 )}
+                {i.qr_enabled === 1 &&
+                  !expired &&
+                  i.entitlement_status === "active" && (
+                    <Link
+                      className="chip chip-on"
+                      to={"/tamu/" + i.id + "?tab=qr"}
+                    >
+                      Tiket QR & check-in
+                    </Link>
+                  )}
                 {expired && i.entitlement_status === "active" && (
                   <Link
                     to={"/dashboard/bantuan?perpanjang=" + i.id}

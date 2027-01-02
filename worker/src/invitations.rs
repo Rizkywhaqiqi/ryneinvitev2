@@ -315,12 +315,26 @@ pub async fn public_guest(req: Request, ctx: Ctx) -> Result<Response> {
     let slug = ctx.param("slug").cloned().unwrap_or_default();
     let token = query_param(&req, "to").unwrap_or_default();
     if token.len() != 24 { return ok(json!({ "guest": null })); }
-    let mut row = q_one(&db(&ctx.env)?, "SELECT g.name, g.pax,g.pass_code,i.id,i.slug,i.snapshot_key,i.published_revision,json_extract(e.package_snapshot,'$.qr_enabled') AS qr_enabled FROM guests g JOIN invitations i ON i.id = g.invitation_id JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE g.token = ? AND i.slug = ? AND i.status = 'published' AND EXISTS(SELECT 1 FROM invitation_entitlements e WHERE e.invitation_id=i.id AND e.status='active') AND EXISTS(SELECT 1 FROM users u WHERE u.id=i.owner_id AND u.status='active') AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until > ?)", &[s(&token), s(&slug), n(now_ms())]).await?;
-    let pass=if let Some(g)=row.as_ref(){
-        if pass_active(&ctx.env,g).await? { Some(vs(g,"pass_code")) } else {None}
-    }else{None};
+    let mut row = q_one(&db(&ctx.env)?, "SELECT g.name, g.pax,g.pass_code,(SELECT created_at FROM checkins WHERE guest_id=g.id) checked_at,i.id,i.slug,i.snapshot_key,i.published_revision,json_extract(e.package_snapshot,'$.qr_enabled') AS qr_enabled FROM guests g JOIN invitations i ON i.id = g.invitation_id JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE g.token = ? AND i.slug = ? AND i.status = 'published' AND EXISTS(SELECT 1 FROM invitation_entitlements e WHERE e.invitation_id=i.id AND e.status='active') AND EXISTS(SELECT 1 FROM users u WHERE u.id=i.owner_id AND u.status='active') AND i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until > ?)", &[s(&token), s(&slug), n(now_ms())]).await?;
+    let mut pass=None;
+    let mut title=String::new();
+    let mut accent=String::new();
+    let mut checked_at=Value::Null;
+    if let Some(g)=row.as_ref(){
+        if vi(g,"qr_enabled")==1 {
+            if let Some(snap)=crate::runtime::read_snapshot(&ctx.env,g).await? {
+                let payload=&snap["payload"];
+                if payload["data"]["guestpass"]["enabled"].as_bool()==Some(true) {
+                    pass=Some(vs(g,"pass_code"));
+                    checked_at=g["checked_at"].clone();
+                    title=vs(&payload["data"]["invitation"],"title");
+                    accent=vs(&payload["theme"]["colors"],"accent");
+                }
+            }
+        }
+    }
     let guest=row.take().map(|g|json!({"name":g["name"],"pax":g["pax"]}));
-    let mut r = Response::from_json(&json!({ "guest": guest,"pass":pass }))?;
+    let mut r = Response::from_json(&json!({ "guest": guest,"pass":pass,"checked_at":checked_at,"title":title,"accent":accent }))?;
     r.headers_mut().set("cache-control", "private, no-store")?;
     Ok(r)
 }
@@ -427,29 +441,42 @@ async fn pass_active(env: &Env, row: &Value) -> Result<bool> {
 }
 
 #[derive(Deserialize)]
-struct Scan { pass: String }
+struct Scan { pass: Option<String>, query: Option<String>, guest_id: Option<String>, name: Option<String>, pax: Option<i64> }
 
 pub async fn checkin(mut req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
     let id = ctx.param("id").cloned().unwrap_or_default();
-    let code = guard!(bounded_json::<Scan>(&mut req).await).pass;
-    if code.len()!=32 || !code.bytes().all(|b|b.is_ascii_hexdigit()) { return err(400,"Kode QR tidak valid"); }
+    let preview=req.path().ends_with("/checkin-preview");
+    let input=guard!(bounded_json::<Scan>(&mut req).await);
     let d = db(&ctx.env)?;
-    let Some(inv)=q_one(&d,"SELECT i.id,i.slug,i.status,i.snapshot_key,i.published_revision,e.status entitlement_status,json_extract(e.package_snapshot,'$.qr_enabled') qr_enabled FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE i.id=? AND (i.owner_id=? OR EXISTS(SELECT 1 FROM event_staff WHERE invitation_id=i.id AND user_id=?))",&[s(&id),s(&u.id),s(&u.id)]).await? else{return err(404,"Undangan tidak ditemukan")};
+    let Some(inv)=q_one(&d,"SELECT i.id,i.slug,i.status,i.snapshot_key,i.published_revision,e.status entitlement_status,json_extract(e.package_snapshot,'$.qr_enabled') qr_enabled, (SELECT COUNT(*) FROM checkins WHERE invitation_id=i.id)>=COALESCE(json_extract(e.package_snapshot,'$.qr_limit'),10000) AS quota_full FROM invitations i JOIN invitation_entitlements e ON e.invitation_id=i.id WHERE i.deleted_at IS NULL AND (i.active_until IS NULL OR i.active_until>unixepoch()*1000) AND EXISTS(SELECT 1 FROM users WHERE id=i.owner_id AND status='active') AND i.id=? AND (i.owner_id=? OR EXISTS(SELECT 1 FROM event_staff WHERE invitation_id=i.id AND user_id=?))",&[s(&id),s(&u.id),s(&u.id)]).await? else{return err(404,"Undangan tidak ditemukan")};
     if vs(&inv,"status")!="published" || vs(&inv,"entitlement_status")!="active" || !pass_active(&ctx.env,&inv).await? {
         return err(403,"Check-in tidak aktif pada terbitan ini");
     }
-    let Some(g)=q_one(&d,"SELECT id,name,pax FROM guests WHERE invitation_id=? AND pass_code=?",&[s(&id),s(&code)]).await? else { return err(404,"Kode tidak sesuai undangan"); };
+    if let Some(query)=input.query {
+        let q=query.trim();
+        if !preview || !(2..=80).contains(&q.chars().count()){return err(400,"Masukkan minimal dua huruf nama tamu.");}
+        let items=q_all(&d,"SELECT g.id,g.name,g.pax,g.group_name,c.created_at checked_at FROM guests g LEFT JOIN checkins c ON c.guest_id=g.id WHERE g.invitation_id=? AND instr(lower(g.name),lower(?))>0 ORDER BY g.name,g.id LIMIT 20",&[s(&id),s(q)]).await?;
+        return ok(json!({"items":items}));
+    }
+    let pass=input.pass.unwrap_or_default();
+    let manual=input.guest_id.unwrap_or_default();
+    if manual.is_empty() && (pass.len()!=32 || !pass.bytes().all(|b|b.is_ascii_hexdigit())) {return err(400,"Kode QR tidak valid");}
+    if !manual.is_empty() && (!pass.is_empty() || manual.len()>80) {return err(400,"Pilih satu tiket.");}
+    let Some(g)=q_one(&d,"SELECT g.id,g.name,g.pax,g.group_name,g.pass_code,c.created_at checked_at FROM guests g LEFT JOIN checkins c ON c.guest_id=g.id WHERE g.invitation_id=? AND ((?<>'' AND g.pass_code=?) OR (?<>'' AND g.id=?))",&[s(&id),s(&pass),s(&pass),s(&manual),s(&manual)]).await? else {return err(404,"Tiket tidak ditemukan untuk acara ini.");};
+    if preview {return ok(json!({"name":g["name"],"pax":g["pax"],"group_name":g["group_name"],"checked_at":g["checked_at"],"full":vi(&inv,"quota_full")==1}));}
+    if (!manual.is_empty() || input.name.is_some() || input.pax.is_some()) && (input.name!=Some(vs(&g,"name")) || input.pax!=Some(vi(&g,"pax"))) {return err(409,"Data berubah. Periksa tiket kembali.");}
     let gid=vs(&g,"id");
+    let code=vs(&g,"pass_code");
     let changed=exec(&d,"INSERT INTO checkins(id,invitation_id,guest_id,checked_by,created_at)
         SELECT ?,i.id,g.id,?,? FROM invitations i JOIN guests g ON g.invitation_id=i.id
         JOIN invitation_entitlements e ON e.invitation_id=i.id
         WHERE i.id=? AND (i.owner_id=? OR EXISTS(SELECT 1 FROM event_staff WHERE invitation_id=i.id AND user_id=?)) AND EXISTS(SELECT 1 FROM users WHERE id=i.owner_id AND status='active') AND i.deleted_at IS NULL AND i.status='published'
         AND (i.active_until IS NULL OR i.active_until>?) AND i.published_revision=? AND e.status='active'
-        AND g.id=? AND g.pass_code=? AND json_extract(e.package_snapshot,'$.qr_enabled')=1
+        AND g.id=? AND g.pass_code=? AND g.name=? AND g.pax=? AND json_extract(e.package_snapshot,'$.qr_enabled')=1
         AND (SELECT COUNT(*) FROM checkins WHERE invitation_id=i.id)<COALESCE(json_extract(e.package_snapshot,'$.qr_limit'),10000)
         ON CONFLICT(guest_id) DO NOTHING",
-        &[s(&new_id()),s(&u.id),s(&now_iso()),s(&id),s(&u.id),s(&u.id),n(now_ms()),n(vi(&inv,"published_revision")),s(&gid),s(&code)]).await?;
+        &[s(&new_id()),s(&u.id),s(&now_iso()),s(&id),s(&u.id),s(&u.id),n(now_ms()),n(vi(&inv,"published_revision")),s(&gid),s(&code),s(&vs(&g,"name")),n(vi(&g,"pax"))]).await?;
     if changed!=1 {
         if q_one(&d,"SELECT id FROM checkins WHERE guest_id=? AND invitation_id=?",&[s(&gid),s(&id)]).await?.is_some(){
             return err(409,"Tamu sudah check-in");

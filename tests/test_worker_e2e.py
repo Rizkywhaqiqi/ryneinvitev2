@@ -154,7 +154,15 @@ qr={"pass":pg.get("pass") or ""}
 check("pass delivered for eligible guest",len(qr["pass"])==32)
 check("check-in ownership",other.req("POST",base+"/checkin",json=qr).status_code==404)
 check("invalid pass",cust.req("POST",base+"/checkin",json={"pass":"a"*32}).status_code==404)
-check("valid check-in",cust.req("POST",base+"/checkin",json=qr).status_code==200)
+preview=base+"/checkin-preview"
+check("unauthorized search",other.req("POST",preview,json={"query":"Tamu"}).status_code==404)
+info=cust.req("POST",preview,json=qr).json()
+check("preview does not admit",info.get("name")=="Tamu Satu" and not info["checked_at"])
+def admit(_):
+    return cust.req("POST",base+"/checkin",json=qr).status_code
+with cf.ThreadPoolExecutor(2) as pool:
+    check("one simultaneous admission",sorted(pool.map(admit,range(2)))==[200,409])
+check("used ticket on personal link",httpx.get(API + f"/api/public/inv/{slug}/guest?to={g['token']}").json().get("checked_at"))
 check("check-in replay blocked",cust.req("POST",base+"/checkin",json=qr).status_code==409)
 # Exercise the real HTTP handlers, using only the disposable local worker.
 def manage(actor, action, **fields):
@@ -167,7 +175,11 @@ check("assigned events",any(t["id"]==inv2["id"] for t in other.req("GET","/api/m
 scanned=next(row for row in cust.req("GET",base+"/guests").json()["items"] if row["id"]==g["id"])
 check("correction requires exact receipt",manage(cust,"undo",id=g["id"],receipt="stale").status_code==409)
 check("correct admission",manage(cust,"undo",id=g["id"],receipt=scanned["receipt"]).status_code==200)
-check("delegated scan",other.req("POST",base+"/checkin",json=qr).status_code==200)
+matches=other.req("POST",preview,json={"query":"tamu"}).json()["items"]
+check("minimal staff search",matches and set(matches[0])=={"id","name","pax","group_name","checked_at"})
+manual={"guest_id":g["id"],"name":info["name"],"pax":info["pax"]}
+check("manual mismatch",other.req("POST",base+"/checkin",json={**manual,"name":"wrong"}).status_code==409)
+check("delegated manual admission",other.req("POST",base+"/checkin",json=manual).status_code==200)
 check("revoke scanner",manage(cust,"revoke",id=staff["id"]).status_code==200 and other.req("POST",base+"/checkin",json=qr).status_code==404)
 batch=[{"name":"Batch guest","pax":2}]
 check("batch valid",manage(cust,"import",rows=batch).status_code==200)

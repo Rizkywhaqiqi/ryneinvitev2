@@ -291,6 +291,10 @@
     }
   };
 
+  // The parent owns the only ticket UI. Legacy buttons must never display a pass code.
+  const ticketStyle = document.createElement("style");
+  ticketStyle.textContent = '[data-section="guestpass"],#pass[data-if="guestpass.enabled"]{display:none!important}';
+  document.head.appendChild(ticketStyle);
   window.Ryne = Ryne;
   document.addEventListener("DOMContentLoaded", function () {
     if (Ryne.reducedMotion) document.documentElement.classList.add("ryne-reduced");
