@@ -1,6 +1,11 @@
 import { useState, useRef } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { useApp } from "../lib/app";
 import { apiUrl } from "../lib/api";
 import { PackageCards, TemplateCard } from "../components/Commerce";
@@ -114,11 +119,17 @@ function Showcase() {
           </button>
         )}
         <Link
-          className="font-display text-lg text-mist hover:underline"
+          className="inline-flex items-center justify-center gap-1.5 font-display text-lg text-mist hover:underline"
           aria-live="polite"
           to={"/template/" + catalog[active].slug + "?preview=1"}
         >
-          Buka pratinjau ↗
+          Buka pratinjau{" "}
+          <ArrowUpRight
+            size={17}
+            strokeWidth={1.8}
+            aria-hidden="true"
+            className="shrink-0"
+          />
         </Link>
         {count > 1 && (
           <button
