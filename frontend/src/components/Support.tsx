@@ -89,6 +89,9 @@ export default function Support({ admin = false }: { admin?: boolean }) {
             {dateID(t.created_at)} ·{" "}
             {t.resolved_at ? "Selesai" : "Menunggu jawaban"}{" "}
             {admin && " · " + t.email}
+            {admin &&
+              t.active_until &&
+              " · Aktif hingga " + dateID(t.active_until)}
           </p>
           {t.invitation_id && (
             <h3 className="font-semibold">Perpanjangan · {t.title}</h3>

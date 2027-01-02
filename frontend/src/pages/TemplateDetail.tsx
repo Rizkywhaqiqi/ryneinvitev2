@@ -92,6 +92,26 @@ export default function TemplateDetail() {
         </h1>
         <p className="mt-5 text-stone">{it.description}</p>
         <div className="mt-6 flex flex-wrap gap-2">
+          {(it.capabilities || [])
+            .filter((k: string) => k !== "guestpass")
+            .map((k: string) => (
+              <span key={k} className="chip bg-white text-xs">
+                {(
+                  {
+                    schedule: "Jadwal",
+                    location: "Lokasi",
+                    rsvp: "RSVP",
+                    wishes: "Ucapan",
+                    gift: "Hadiah",
+                    music: "Musik",
+                    gallery: "Galeri",
+                    story: "Kisah",
+                    background_photo: "Foto latar",
+                  } as Record<string, string>
+                )[k] || k}
+                {it.optional_sections?.includes(k) ? " · opsional" : ""}
+              </span>
+            ))}
           {it.style_tags.map((t: string) => (
             <span key={t} className="chip bg-white/50 text-xs">
               {t}
@@ -112,6 +132,9 @@ export default function TemplateDetail() {
               >
                 <span>
                   <b className="font-semibold">{p.name}</b>
+                  {!!p.qr_enabled && (
+                    <small className="block">Tiket QR personal</small>
+                  )}
                   <span className="ml-2 text-xs text-stone">
                     {p.description}
                   </span>

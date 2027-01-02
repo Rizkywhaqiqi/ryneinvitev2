@@ -130,6 +130,12 @@ export default function Editor() {
       setD(r);
       setData(r.invitation.data_json);
       setTitle(r.invitation.title);
+      if (location.hash === "#tiket-qr")
+        requestAnimationFrame(() =>
+          document
+            .getElementById("tiket-qr")
+            ?.scrollIntoView({ block: "center" }),
+        );
       setLoadError("");
     });
   useEffect(() => {
@@ -312,7 +318,9 @@ export default function Editor() {
       .filter((k) => fields.includes(k.split(".")[0]) || k === "hosts")
       .map((k) => d.labels?.[k] || LISTS[k].label),
     ...(d.theme.background_photo ? ["Latar belakang undangan"] : []),
+    ...(fields.includes("gift") ? ["Kirim hadiah"] : []),
     "Dress code",
+    ...(inv.qr_enabled ? ["Tiket QR & check-in"] : []),
     "RSVP & musik",
     "Bagian opsional",
     "Media",
@@ -591,6 +599,15 @@ export default function Editor() {
               </p>
             </Block>
           )}
+          {fields.includes("gift") && (
+            <Block title="Kirim hadiah">
+              {textField("gift.address", "Alamat penerima (opsional)", true)}
+              <p className="text-xs text-stone">
+                Alamat dapat terlihat oleh tamu setelah diterbitkan. Isi hanya
+                jika ingin membagikannya.
+              </p>
+            </Block>
+          )}
           <Block title="Dress code">
             {textField("dresscode.text", "Keterangan")}
             <label className="block">
@@ -616,26 +633,55 @@ export default function Editor() {
               />
             </label>
           </Block>
+          {!!inv.qr_enabled && (
+            <Block title="Tiket QR & check-in">
+              <div id="tiket-qr" className="scroll-mt-24">
+                <label className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={!!data.guestpass?.enabled}
+                    onChange={(e) =>
+                      change(
+                        setPath(data, "guestpass.enabled", e.target.checked),
+                      )
+                    }
+                  />
+                  Aktifkan tiket QR untuk setiap tautan pribadi
+                  {inv.qr_limit != null
+                    ? " · " + inv.qr_limit + " check-in"
+                    : ""}
+                </label>
+                <p className="text-sm mt-2">
+                  Simpan dan terbitkan perubahan. Lalu tambahkan tamu dan
+                  bagikan tautan pribadi. Tautan umum tidak menampilkan QR.
+                </p>
+                <button
+                  type="button"
+                  className="underline text-sm"
+                  onClick={async () => {
+                    if (await save()) navigate("/tamu/" + id + "?tab=qr");
+                  }}
+                >
+                  Simpan draf dan kelola tiket
+                </button>
+              </div>
+            </Block>
+          )}
           <Block title="RSVP & musik">
-            {!!inv.qr_enabled && (
-              <label className="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  checked={!!data.guestpass?.enabled}
-                  onChange={(e) =>
-                    change(setPath(data, "guestpass.enabled", e.target.checked))
-                  }
-                />
-                Tiket QR untuk tautan tamu pribadi
-                {inv.qr_limit != null ? " · " + inv.qr_limit + " check-in" : ""}
-              </label>
-            )}
             <label className="flex items-center gap-3">
               <input
                 type="checkbox"
-                checked={get(data, "rsvp.enabled") !== false}
+                checked={
+                  data.rsvp?.enabled !== false && data.sections?.rsvp !== false
+                }
                 onChange={(e) =>
-                  change(setPath(data, "rsvp.enabled", e.target.checked))
+                  change(
+                    setPath(
+                      setPath(data, "sections.rsvp", e.target.checked),
+                      "rsvp.enabled",
+                      e.target.checked,
+                    ),
+                  )
                 }
                 data-testid="field-rsvp.enabled"
               />
@@ -644,13 +690,38 @@ export default function Editor() {
             <label className="flex items-center gap-3">
               <input
                 type="checkbox"
-                checked={get(data, "wishes.enabled") !== false}
+                checked={
+                  data.wishes?.enabled !== false &&
+                  data.sections?.wishes !== false
+                }
                 onChange={(e) =>
-                  change(setPath(data, "wishes.enabled", e.target.checked))
+                  change(
+                    setPath(
+                      setPath(data, "sections.wishes", e.target.checked),
+                      "wishes.enabled",
+                      e.target.checked,
+                    ),
+                  )
                 }
                 data-testid="field-wishes.enabled"
               />
               Aktifkan ucapan tamu
+            </label>
+            <label className="label">
+              Batas orang per RSVP
+              <select
+                className="field"
+                value={data.rsvp?.max_pax ?? 5}
+                onChange={(e) =>
+                  change(setPath(data, "rsvp.max_pax", Number(e.target.value)))
+                }
+              >
+                {Array.from({ length: 20 }, (_, i) => (
+                  <option key={i} value={i + 1}>
+                    {i + 1} orang
+                  </option>
+                ))}
+              </select>
             </label>
             <MusicPicker
               value={get(data, "music") || { src: "", title: "" }}
@@ -714,6 +785,7 @@ export default function Editor() {
           <Block title="Bagian opsional">
             {SECTIONS.filter(
               ([k]) =>
+                !["rsvp", "wishes"].includes(k) &&
                 fields.includes(k) &&
                 (k === "rundown" ||
                   !d.theme.optional_sections?.length ||
@@ -750,6 +822,37 @@ export default function Editor() {
               const url = "/api/pub/" + m.r2_key;
               return (
                 <div key={m.id} className="flex gap-2 flex-wrap items-center">
+                  <button
+                    type="button"
+                    className="chip"
+                    disabled={status !== "Tersimpan" || mediaBusy || busy}
+                    onClick={async () => {
+                      if (
+                        !confirm(
+                          "Hapus permanen berkas yang tidak digunakan ini?",
+                        )
+                      )
+                        return;
+                      try {
+                        await api("/api/invitations/" + id + "/manage", {
+                          body: { action: "media", id: m.id },
+                        });
+                        setD((old: any) => ({
+                          ...old,
+                          media: old.media.filter((a: any) => a.id !== m.id),
+                        }));
+                      } catch (e: any) {
+                        alert(e.message);
+                      }
+                    }}
+                  >
+                    Hapus
+                  </button>
+                  <small>
+                    {m.created_at &&
+                      new Date(m.created_at).toLocaleDateString("id-ID")}{" "}
+                    · {Math.ceil(m.bytes / 1024)} KB
+                  </small>
                   {m.kind === "image" ? (
                     <>
                       <img
@@ -779,7 +882,9 @@ export default function Editor() {
                       {fields.includes("gallery") && (
                         <button
                           className="chip"
-                          disabled={data.gallery?.some((g: any) => g.src === url)}
+                          disabled={data.gallery?.some(
+                            (g: any) => g.src === url,
+                          )}
                           onClick={() =>
                             change(
                               setPath(data, "gallery", [

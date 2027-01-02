@@ -14,6 +14,7 @@ export type User = {
   name: string;
   role: string;
   referral_code?: string;
+  referred_by?: string | null;
   phone?: string | null;
   has_password?: boolean;
 };

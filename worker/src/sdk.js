@@ -117,10 +117,28 @@
       var v = present(resolve(neg ? p.slice(1) : p));
       el.hidden = neg ? v : !v;
     });
+    q('form[data-ryne-form="rsvp"] [name="pax"]').forEach(function(el){
+      var max=Math.max(1,Math.min(20,Number((data.rsvp||{}).max_pax)||5));
+      if(el.tagName==='SELECT'){
+        var prior=el.value;el.textContent='';
+        for(var i=1;i<=max;i++)el.add(new Option(String(i),String(i)));
+        if(Number(prior)>0 && Number(prior)<=max)el.value=prior;
+      } else el.max=String(max);
+    });
     q("[data-section]").forEach(function (el) {
       var key = el.getAttribute("data-section");
       var sections = data.sections || {};
-      el.hidden = sections[key] === false;
+      el.hidden = sections[key] === false || (el.hasAttribute('data-if') && el.hidden);
+      if (key === 'gift' && !el.querySelector('[data-bind="gift.address"]')) {
+        var address = data.gift && data.gift.address;
+        var node = el.querySelector('[data-postal]');
+        if (!node && address) {
+          node = document.createElement('p'); node.setAttribute('data-postal','');
+          node.style.whiteSpace='pre-line'; el.appendChild(node);
+        }
+        if(node) node.textContent=address ? 'Alamat pengiriman hadiah\n'+address : '';
+        if(address && sections.gift!==false) el.hidden=false;
+      }
     });
   }
 
@@ -273,6 +291,10 @@
     }
   };
 
+  // The parent owns the only ticket UI. Legacy buttons must never display a pass code.
+  const ticketStyle = document.createElement("style");
+  ticketStyle.textContent = '[data-section="guestpass"],#pass[data-if="guestpass.enabled"]{display:none!important}';
+  document.head.appendChild(ticketStyle);
   window.Ryne = Ryne;
   document.addEventListener("DOMContentLoaded", function () {
     if (Ryne.reducedMotion) document.documentElement.classList.add("ryne-reduced");
@@ -287,4 +309,3 @@
     emit("ready", Ryne.data);
   });
 })();
-

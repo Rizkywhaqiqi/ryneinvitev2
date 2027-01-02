@@ -36,8 +36,7 @@ export function PackageCards({
           );
           if (p.qr_enabled)
             features.push(
-              "Check-in QR" +
-                (p.qr_limit != null ? " · " + p.qr_limit + " tamu" : ""),
+              "Check-in QR" + (" · " + (p.qr_limit ?? 10000) + " tiket"),
             );
           if (p.music_upload) features.push("Unggah musik sendiri");
           if (p.active_days)
@@ -78,7 +77,9 @@ export function PackageCards({
                 ))}
               </ul>
               <Link
-                to={"/katalog?paket=" + p.code}
+                to={
+                  p.design_count === 0 ? "/katalog" : "/katalog?akses=" + p.code
+                }
                 className={
                   "btn mt-auto " +
                   (highlight
@@ -87,7 +88,9 @@ export function PackageCards({
                 }
                 data-testid={"package-select-" + p.code}
               >
-                Pilih template
+                {p.design_count === 0
+                  ? "Belum tersedia · Lihat koleksi lain"
+                  : "Pilih template"}
               </Link>
             </article>
           );

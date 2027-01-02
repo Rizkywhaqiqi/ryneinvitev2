@@ -40,7 +40,13 @@ type Props = {
   live?: {
     slug: string;
     guestToken?: string;
-    onTicket?: (code: string) => void;
+    onTicket?: (ticket: {
+      pass: string;
+      guest: { name: string; pax: number };
+      title: string;
+      checked_at?: string;
+    }) => void;
+    openTicket?: () => void;
   };
   data?: unknown;
   theme?: unknown;
@@ -189,6 +195,10 @@ export default function InvitationFrame({
           case "gift.open":
             return reply(true);
           case "guestpass.get":
+            if (lv?.openTicket) {
+              lv.openTicket();
+              return reply(true, { handled: true });
+            }
             return reply(
               false,
               null,
@@ -221,13 +231,18 @@ export default function InvitationFrame({
   useEffect(() => {
     if (!loaded || !live?.guestToken) return;
     const currentPort = port.current;
-    api<{ pass?: string; guest: { name: string; pax: number } | null }>(
+    api<{
+      pass?: string;
+      title: string;
+      checked_at?: string;
+      guest: { name: string; pax: number } | null;
+    }>(
       `/api/public/inv/${live.slug}/guest?to=${encodeURIComponent(live.guestToken)}`,
     )
       .then((r) => {
         if (r.guest && currentPort === port.current) {
           post({ type: "guest", guest: r.guest });
-          if (r.pass) live.onTicket?.(r.pass);
+          if (r.pass) live.onTicket?.({ ...r, pass: r.pass, guest: r.guest });
         }
       })
       .catch(() => {});

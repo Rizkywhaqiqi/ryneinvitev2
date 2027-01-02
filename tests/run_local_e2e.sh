@@ -47,4 +47,5 @@ curl -fsS "$API/api/health" >/dev/null || { tail -50 "$TMP/worker.log"; exit 1; 
 cd "$ROOT"
 bash templates/tools/seed-templates.sh
 export RYNE_LOCAL_FIXTURE_STATE="$TMP/state"
+python tests/operations_regression.py
 python tests/test_worker_e2e.py "$API"

@@ -54,7 +54,7 @@ pub fn supports_background(manifest: &Value) -> bool {
         manifest["capabilities"].as_array().is_some_and(|items| items.iter().any(|v| v.as_str() == Some("background_photo")))
 }
 
-fn media_refs(data: &Value) -> Vec<(&str, &'static str)> {
+pub(crate) fn media_refs(data: &Value) -> Vec<(&str, &'static str)> {
     let mut refs = Vec::new();
     if let Some(v) = data["cover"]["photo"].as_str() { refs.push((v, "image")); }
     if let Some(v) = data["background"]["photo"].as_str() { refs.push((v, "image")); }
@@ -138,5 +138,3 @@ mod tests {
         assert_eq!(d["cover"]["photo"],"/api/pub/media/a/b.png?pt=token");
     }
 }
-
-

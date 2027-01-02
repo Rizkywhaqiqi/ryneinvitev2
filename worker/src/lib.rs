@@ -2,6 +2,7 @@ mod brevo;
 mod admin;
 mod auth;
 mod catalog;
+mod commerce;
 mod customer_data;
 mod doku;
 mod importer;
@@ -85,6 +86,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get_async("/api/render/version/:vid", runtime::render_version)
         .get_async("/api/render/draft/:id", runtime::render_draft)
         .get_async("/api/render/inv/:slug", runtime::render_invitation)
+        .get_async("/api/me/assignments", invitations::assigned)
+        .post_async("/api/invitations/:id/manage", invitations::manage)
         .get_async("/api/me/entitlements", invitations::entitlements)
         .get_async("/api/me/referrals", orders::referrals)
         .get_async("/api/me/support", support::mine)
@@ -93,7 +96,12 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .put_async("/api/admin/support/:id", support::resolve)
         .get_async("/api/admin/emails", admin::email_queue)
         .put_async("/api/invitations/:id/wishes/:wid", invitations::moderate)
+        .post_async("/api/invitations/:id/checkin-preview", invitations::checkin)
         .post_async("/api/invitations/:id/checkin", invitations::checkin)
+        .get_async("/api/me/commerce", commerce::portal)
+        .post_async("/api/me/withdraw", commerce::withdraw)
+        .get_async("/api/admin/commerce", commerce::console)
+        .post_async("/api/admin/commerce", commerce::configure)
         .get_async("/api/me/orders", orders::list)
         .post_async("/api/orders", orders::create)
         .post_async("/api/orders/:id/pay", orders::pay)

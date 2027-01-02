@@ -28,6 +28,9 @@ export default function Catalog() {
   ).sort();
   const items = catalog.filter(
     (c) =>
+      (!get("akses") ||
+        c.collection_rank <=
+          (config.packages.find((p) => p.code === get("akses"))?.rank ?? 0)) &&
       (!get("kategori") || get("kategori") === c.category_code) &&
       (!get("paket") || c.collection === get("paket")) &&
       (!get("gaya") || c.style_tags.includes(get("gaya"))) &&
@@ -112,6 +115,11 @@ export default function Catalog() {
           <div>
             <h1 className="display !text-3xl">Katalog Template Undangan</h1>
             <p className="text-stone text-sm mt-2" data-testid="catalog-count">
+              {get("akses") && (
+                <button className="chip" onClick={() => set("akses", "")}>
+                  Akses {get("akses")} ×
+                </button>
+              )}{" "}
               {items.length} desain · {config.packages.length} pilihan paket
             </p>
           </div>
@@ -177,7 +185,13 @@ export default function Catalog() {
             className="btn-primary mt-6 w-full"
             onClick={() => sheet.current?.close()}
           >
-            Lihat {items.length} desain
+            Lihat{" "}
+            {get("akses") && (
+              <button className="chip" onClick={() => set("akses", "")}>
+                Akses {get("akses")} ×
+              </button>
+            )}{" "}
+            {items.length} desain
           </button>
         </dialog>
         {items.length ? (

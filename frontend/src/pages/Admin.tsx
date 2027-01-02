@@ -1,3 +1,4 @@
+import { Operations } from "../components/Operations";
 import Support from "../components/Support";
 import { AdminMusicLibrary } from "../components/MusicLibrary";
 import { FilePick } from "../components/FilePick";
@@ -15,6 +16,7 @@ const tabs = [
   ["pengguna", "Pelanggan"],
   ["undangan", "Undangan"],
   ["pesanan", "Pesanan"],
+  ["mitra", "Penjualan & mitra"],
   ["bantuan", "Bantuan"],
   ["email", "Email"],
   ["audit", "Audit"],
@@ -25,7 +27,10 @@ export default function Admin() {
     <div className="mx-auto max-w-6xl px-6 pt-12">
       <p className="eyebrow">Superadmin</p>
       <h1 className="display mt-2 text-6xl">Operasional</h1>
-      <nav className="mt-8 flex gap-1 overflow-x-auto pb-2">
+      <nav
+        className="mt-8 flex gap-1 overflow-x-auto pb-2"
+        aria-label="Modul admin"
+      >
         {tabs.map(([to, l]) => (
           <NavLink
             ref={(el) => {
@@ -47,6 +52,7 @@ export default function Admin() {
       <div className="mt-8">
         <Routes>
           <Route index element={<Overview />} />
+          <Route path="mitra" element={<Operations />} />
           <Route path="template" element={<Templates />} />
           <Route path="musik" element={<AdminMusicLibrary />} />
           <Route path="konfigurasi" element={<Config />} />
@@ -58,6 +64,8 @@ export default function Admin() {
                 path="/api/admin/invitations"
                 cols={[
                   ["title", "Judul"],
+                  ["category_code", "Kategori"],
+                  ["created_at", "Dibuat", "date"],
                   ["email", "Pemilik"],
                   ["package_code", "Paket"],
                   ["entitlement_status", "Hak"],
@@ -77,8 +85,11 @@ export default function Admin() {
                 path="/api/admin/orders"
                 cols={[
                   ["invoice_number", "Invoice"],
+                  ["service", "Layanan"],
+                  ["coupon_code", "Kupon"],
                   ["email", "Pelanggan"],
                   ["package_code", "Paket"],
+                  ["promo_applied", "Promo (1 = ya)"],
                   ["discount_total", "Potongan", "rp"],
                   ["total", "Total", "rp"],
                   ["paid_at", "Dibayar", "date"],
@@ -146,6 +157,11 @@ function Overview() {
   const cards = [
     ["DOKU", d.payment_mode || "Nonaktif"],
     ["Brevo", d.mail_mode || "Nonaktif"],
+    ["Hak menunggu", d.entitlements.pending || 0],
+    ["Komplimen", d.entitlements.complimentary || 0],
+    ["Pesanan", d.orders.total],
+    ["Semua undangan", d.invitations.total],
+    ["Superadmin", d.users.admins || 0],
     ["Hak aktif", d.entitlements.active || 0],
     [
       "Master template",
@@ -233,19 +249,7 @@ function Templates() {
           <p className="font-semibold">Impor Master Template (ZIP)</p>
           <p className="text-sm text-stone">
             Divalidasi, dikarantina, lalu perlu disetujui sebelum dapat
-            dipublikasikan. Lihat{" "}
-            <a
-              className="underline"
-              href="/docs/TEMPLATE_CONTRACT.md"
-              target="_blank"
-            >
-              kontrak template
-            </a>{" "}
-            dan{" "}
-            <a className="underline" href="/docs/serat-1.0.0-example.zip">
-              contoh master
-            </a>
-            .
+            dipublikasikan.
           </p>
         </div>
         <FilePick
@@ -261,7 +265,11 @@ function Templates() {
           className="overflow-x-auto rounded-2xl bg-white/70 p-4 text-xs"
           data-testid="admin-import-result"
         >
-          {JSON.stringify(msg, null, 2)}
+          {msg.report?.map((f: any, i: number) => (
+            <span key={i} className="block whitespace-normal">
+              {f.slot} · {f.status} {f.note}
+            </span>
+          )) ?? JSON.stringify(msg, null, 2)}
         </pre>
       )}
       {d.templates.map((t: any) => (
@@ -301,7 +309,9 @@ function Templates() {
                 </span>
                 <span className="text-stone">
                   {(v.total_bytes / 1024).toFixed(0)} KB ·{" "}
-                  {v.review_json.length} temuan
+                  {v.review_json.length} temuan · Diunggah{" "}
+                  {dateID(v.created_at)}{" "}
+                  {v.approved_at && "· Disetujui " + dateID(v.approved_at)}
                 </span>
                 <button
                   className="chip py-1 text-xs"
@@ -481,7 +491,12 @@ function Config() {
           <tbody>
             {d.packages.map((p: any, i: number) => (
               <tr key={p.code} className="border-t border-ink/10">
-                <td className="p-2 font-semibold">{p.name}</td>
+                <td className="p-2 font-semibold">
+                  {p.name}
+                  <small className="block">
+                    {p.design_count} desain tersedia
+                  </small>
+                </td>
                 {cols.map(([k, l]) => (
                   <td key={k} data-label={l} className="p-1">
                     <input

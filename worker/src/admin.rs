@@ -335,7 +335,7 @@ pub async fn invitations(req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn orders(req: Request, ctx: Ctx) -> Result<Response> {
     guard!(require_admin(&req, &ctx.env).await);
-    let rows = q_all(&db(&ctx.env)?, "SELECT o.id, o.invoice_number, o.status, o.total, o.discount_total, o.created_at, o.paid_at, u.email, i.package_code, i.promo_applied FROM orders o JOIN users u ON u.id = o.user_id JOIN order_items i ON i.order_id = o.id ORDER BY o.created_at DESC LIMIT 500", &[]).await?;
+    let rows = q_all(&db(&ctx.env)?, "SELECT o.id, o.invoice_number, o.coupon_code,(SELECT CASE service WHEN 'qr' THEN 'Kuota QR' ELSE 'Perpanjangan' END FROM service_sales WHERE order_id=o.id) service,o.status, o.total, o.discount_total, o.created_at, o.paid_at, u.email, i.package_code, i.promo_applied FROM orders o JOIN users u ON u.id = o.user_id JOIN order_items i ON i.order_id = o.id ORDER BY o.created_at DESC LIMIT 500", &[]).await?;
     ok(json!({ "items": rows }))
 }
 

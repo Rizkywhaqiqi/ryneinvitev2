@@ -1,3 +1,5 @@
+import { Assignments } from "../components/GuestTools";
+import { Wallet, Extra, useOffers } from "../components/Operations";
 import Support from "../components/Support";
 import { useEffect, useState } from "react";
 import {
@@ -21,6 +23,7 @@ import { useApp } from "../lib/app";
 const tabs = [
   ["", "Undangan Saya"],
   ["buat", "Buat Undangan"],
+  ["petugas", "Petugas"],
   ["referral", "Referral"],
   ["riwayat", "Riwayat Pembelian"],
   ["akun", "Pengaturan Akun"],
@@ -102,8 +105,17 @@ export default function Dashboard() {
       <div className="mt-8">
         <Routes>
           <Route index element={<MyInvitations />} />
+          <Route path="petugas" element={<Assignments />} />
           <Route path="buat" element={<Create />} />
-          <Route path="referral" element={<Referral />} />
+          <Route
+            path="referral"
+            element={
+              <>
+                <Referral />
+                <Wallet />
+              </>
+            }
+          />
           <Route path="riwayat" element={<Orders />} />
           <Route path="akun" element={<Account />} />
           <Route path="bantuan" element={<Support />} />
@@ -114,6 +126,7 @@ export default function Dashboard() {
 }
 
 function MyInvitations() {
+  const offers = useOffers();
   const { config } = useApp();
   const [busy, setBusy] = useState("");
   const remove = async (i: any) => {
@@ -204,11 +217,19 @@ function MyInvitations() {
               className="glass grid grid-cols-[auto_1fr] min-w-0 gap-4 p-4 sm:p-6"
               data-testid={`invitation-card-${i.id}`}
             >
-              <img
-                src={apiUrl(i.thumbnail_url)}
-                alt=""
-                className="h-32 w-20 shrink-0 sm:h-40 sm:w-28 rounded-2xl object-cover"
-              />
+              <div className="relative h-32 w-20 sm:h-40 sm:w-28 overflow-hidden rounded-2xl bg-mist grid place-items-center">
+                <span className="font-display text-4xl text-ember">
+                  {i.title?.[0]}
+                </span>
+                {i.thumbnail_url && (
+                  <img
+                    onError={(e) => (e.currentTarget.hidden = true)}
+                    src={apiUrl(i.thumbnail_url)}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                )}
+              </div>
               <div className="min-w-0 flex-1">
                 <p className="eyebrow">
                   {config?.categories.find((c) => c.code === i.category_code)
@@ -243,11 +264,40 @@ function MyInvitations() {
                     ? "Berlaku hingga " + dateID(i.active_until)
                     : "Masa aktif dimulai saat terbit"}
                 </p>
-                <p className="mt-3 text-sm">
-                  {i.guest_count} tamu · {i.attending} hadir · {i.wish_count}{" "}
-                  ucapan
+                <p className="mt-2 text-xs text-stone">
+                  Diperbarui {dateID(i.updated_at)}
                 </p>
               </div>
+              <dl className="col-span-2 grid grid-cols-3 gap-2 rounded-xl bg-porcelain py-3 text-center">
+                {[
+                  ["Tamu", i.guest_count],
+                  ["Hadir", i.attending],
+                  ["Ucapan", i.wish_count],
+                ].map(([label, count]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-stone">{label}</dt>
+                    <dd className="text-xl font-semibold tabular-nums">
+                      {count}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {i.qr_enabled === 1 && (
+                <div className="col-span-2 grid gap-2">
+                  <div className="flex justify-between text-xs">
+                    <b>Check-in</b>
+                    <span>
+                      {i.checkin_count} / {i.qr_limit ?? 10000} tiket
+                    </span>
+                  </div>
+                  <progress
+                    aria-label="Tiket dipindai"
+                    className="w-full h-2"
+                    value={i.checkin_count}
+                    max={Math.max(1, i.qr_limit ?? 10000)}
+                  />
+                </div>
+              )}
               <div className="col-span-2 flex flex-wrap gap-2 items-center border-t pt-4 text-sm">
                 {i.entitlement_status !== "revoked" && (
                   <Link
@@ -272,6 +322,16 @@ function MyInvitations() {
                     Status pembayaran
                   </Link>
                 )}
+                {i.qr_enabled === 1 &&
+                  !expired &&
+                  i.entitlement_status === "active" && (
+                    <Link
+                      className="chip chip-on"
+                      to={"/tamu/" + i.id + "?tab=qr"}
+                    >
+                      Tiket QR & check-in
+                    </Link>
+                  )}
                 {expired && i.entitlement_status === "active" && (
                   <Link
                     to={"/dashboard/bantuan?perpanjang=" + i.id}
@@ -291,10 +351,19 @@ function MyInvitations() {
                     Bagikan
                   </a>
                 )}
+                <Extra inv={i} offers={offers} />
                 <details className="w-full">
                   <summary className="cursor-pointer text-xs text-stone py-2">
-                    Opsi lainnya
+                    Detail & opsi lainnya
                   </summary>
+                  <p className="text-xs text-stone">
+                    Kapasitas {i.guest_limit ?? 1000} tamu{" "}
+                    {i.published_at &&
+                      "· Terbit pertama " +
+                        dateID(i.published_at) +
+                        " · Revisi " +
+                        i.published_revision}
+                  </p>
                   <button
                     className="text-ember py-2 underline"
                     disabled={!!busy}
@@ -416,6 +485,14 @@ function Create() {
       <div>
         <span className="label">Template (sesuai paket)</span>
         <div className="grid grid-cols-3 gap-3 md:grid-cols-6">
+          {!allowed.length && sel && (
+            <p className="col-span-full">
+              Belum ada desain untuk paket ini.{" "}
+              <Link to="/dashboard/bantuan" className="underline">
+                Hubungi bantuan
+              </Link>
+            </p>
+          )}
           {allowed.map((c) => (
             <button
               key={c.slug}
@@ -500,7 +577,7 @@ function Referral() {
         </p>
         <p className="mt-3 text-stone">
           Jumlah pesanan dengan kode Anda, termasuk pesanan yang dibatalkan.
-          Komisi dan penarikan belum aktif.
+          Saldo dan pencairan tersedia di bawah.
         </p>
       </div>
     </div>
@@ -637,7 +714,13 @@ function Orders() {
                   {o.invoice_number} · {dateID(o.created_at)}
                 </p>
                 <p className="mt-2 text-lg font-medium capitalize">
-                  {o.package_code}{" "}
+                  {o.service === "qr"
+                    ? "Tambahan " + o.quantity + " tiket"
+                    : o.service === "renew"
+                      ? "Perpanjangan " +
+                        o.quantity +
+                        " hari · terbitkan ulang setelah lunas"
+                      : o.package_code}{" "}
                   <span className="ml-2 font-normal">{rupiah(o.total)}</span>
                 </p>
                 <p className="mt-2 text-sm">
