@@ -36,7 +36,7 @@ const PAGES: Record<string, { title: string; body: [string, string][] }> = {
     title: "Tentang RyneInvite",
     body: [
       [
-        "PT Ryneproject Creative Labs",
+        "Undangan digital, lebih personal",
         "RyneInvite membantu Anda merancang undangan digital untuk pernikahan, lamaran, dan ulang tahun.",
       ],
       [

@@ -97,7 +97,6 @@ export function Footer() {
           <Logo />
           <p className="mt-4 max-w-xs text-sm text-porcelain/90">
             Undangan digital premium untuk pernikahan, lamaran, dan ulang tahun.
-            Dikelola oleh PT Ryneproject Creative Labs.
           </p>
         </div>
         {[
@@ -140,8 +139,7 @@ export function Footer() {
         ))}
       </div>
       <p className="mt-12 text-xs text-mist">
-        © {new Date().getFullYear()} PT Ryneproject Creative Labs. Seluruh hak
-        cipta template dilindungi.
+        © {new Date().getFullYear()} RyneInvite. Seluruh hak cipta dilindungi.
       </p>
     </footer>
   );
