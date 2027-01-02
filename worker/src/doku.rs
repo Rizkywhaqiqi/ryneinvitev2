@@ -127,7 +127,7 @@ pub async fn pay(env: &Env, user: &User, id: &str) -> Result<Response> {
     let invoice = vs(&order,"invoice_number");
     if total <= 0 { return err(409,"Nilai pesanan tidak valid"); }
     let expires = vi(&order,"expires_at");
-    let make_body = |minutes: i64| json!({"order":{"amount":total,"currency":"IDR","invoice_number":invoice,"callback_url":format!("{}/dashboard/riwayat",origin),"auto_redirect":true},
+    let make_body = |minutes: i64| json!({"order":{"amount":total,"currency":"IDR","invoice_number":invoice,"callback_url":format!("{}/dashboard/riwayat?order={}&returned=1",origin,id),"auto_redirect":true},
         "payment":checkout_options(minutes,c.live)}).to_string();
     let (payment_id, request_id, body, resuming);
     if let Some(p) = q_one(&d,"SELECT id,request_id,amount,status,payment_url,created_at,updated_at,checkout_request_json FROM payments WHERE order_id = ? AND provider = 'doku'",&[s(id)]).await? {

@@ -22,8 +22,12 @@ export const FAQS: [string, string][] = [
     "Menghapus undangan tidak mengembalikan hak pembelian. Gunakan fitur sembunyikan publikasi bila ingin menonaktifkan sementara.",
   ],
   [
+    "Sudah membayar tetapi status masih menunggu?",
+    "Buka Pesanan Saya dan pilih Periksa status pembayaran. Jangan melakukan pembayaran lagi sebelum status transaksi jelas. Jika masih terkendala, hubungi Bantuan dengan nomor invoice.",
+  ],
+  [
     "Metode pembayaran apa yang tersedia?",
-    "Bayar dengan QRIS melalui DOKU. Pantau statusnya di Pesanan Saya.",
+    "Bayar dengan QRIS melalui DOKU dari aplikasi bank atau dompet digital yang mendukung QRIS. Setelah pembayaran, buka Pesanan Saya untuk melihat status. Paket aktif setelah pembayaran terverifikasi.",
   ],
 ];
 

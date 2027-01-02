@@ -1,3 +1,4 @@
+import Workspace from "../components/Workspace";
 import { Operations } from "../components/Operations";
 import Support from "../components/Support";
 import { AdminMusicLibrary } from "../components/MusicLibrary";
@@ -8,139 +9,99 @@ import { api, apiUrl, dateID, rupiah } from "../lib/api";
 import { useApp } from "../lib/app";
 import InvitationFrame from "../components/InvitationFrame";
 
-const tabs = [
-  ["", "Ringkasan"],
-  ["template", "Template & Tema"],
-  ["musik", "Music Library"],
-  ["konfigurasi", "Paket & Kategori"],
-  ["pengguna", "Pelanggan"],
-  ["undangan", "Undangan"],
-  ["pesanan", "Pesanan"],
-  ["mitra", "Penjualan & mitra"],
-  ["bantuan", "Bantuan"],
-  ["email", "Email"],
-  ["audit", "Audit"],
-];
-
 export default function Admin() {
   return (
-    <div className="mx-auto max-w-6xl px-6 pt-12">
-      <p className="eyebrow">Superadmin</p>
-      <h1 className="display mt-2 text-6xl">Operasional</h1>
-      <nav
-        className="mt-8 flex gap-1 overflow-x-auto pb-2"
-        aria-label="Modul admin"
-      >
-        {tabs.map(([to, l]) => (
-          <NavLink
-            ref={(el) => {
-              if (el?.getAttribute("aria-current"))
-                el.scrollIntoView({ inline: "nearest", block: "nearest" });
-            }}
-            key={to}
-            end
-            to={`/admin${to ? "/" + to : ""}`}
-            data-testid={`admin-tab-${to || "ringkasan"}`}
-            className={({ isActive }) =>
-              `chip whitespace-nowrap ${isActive ? "chip-on" : "bg-white/50 hover:bg-white"}`
-            }
-          >
-            {l}
-          </NavLink>
-        ))}
-      </nav>
-      <div className="mt-8">
-        <Routes>
-          <Route index element={<Overview />} />
-          <Route path="mitra" element={<Operations />} />
-          <Route path="template" element={<Templates />} />
-          <Route path="musik" element={<AdminMusicLibrary />} />
-          <Route path="konfigurasi" element={<Config />} />
-          <Route path="pengguna" element={<Users />} />
-          <Route
-            path="undangan"
-            element={
+    <Workspace admin>
+      <Routes>
+        <Route index element={<Overview />} />
+        <Route path="mitra" element={<Operations />} />
+        <Route path="template" element={<Templates />} />
+        <Route path="musik" element={<AdminMusicLibrary />} />
+        <Route path="konfigurasi" element={<Config />} />
+        <Route path="pengguna" element={<Users />} />
+        <Route
+          path="undangan"
+          element={
+            <Table
+              path="/api/admin/invitations"
+              cols={[
+                ["title", "Judul"],
+                ["category_code", "Kategori"],
+                ["created_at", "Dibuat", "date"],
+                ["email", "Pemilik"],
+                ["package_code", "Paket"],
+                ["entitlement_status", "Hak"],
+                ["source", "Sumber"],
+                ["status", "Status"],
+                ["theme_name", "Tema"],
+                ["slug", "Alamat"],
+                ["active_until", "Hingga", "date"],
+              ]}
+            />
+          }
+        />
+        <Route
+          path="pesanan"
+          element={
+            <Table
+              path="/api/admin/orders"
+              cols={[
+                ["invoice_number", "Invoice"],
+                ["service", "Layanan"],
+                ["coupon_code", "Kupon"],
+                ["email", "Pelanggan"],
+                ["package_code", "Paket"],
+                ["promo_applied", "Promo (1 = ya)"],
+                ["discount_total", "Potongan", "rp"],
+                ["total", "Total", "rp"],
+                ["paid_at", "Dibayar", "date"],
+                ["status", "Status"],
+                ["created_at", "Dibuat", "date"],
+              ]}
+            />
+          }
+        />
+        <Route path="bantuan" element={<Support admin />} />
+        <Route
+          path="email"
+          element={
+            <>
+              <p className="mb-4 text-sm">
+                250 email terbaru. Status accepted berarti Brevo menerima
+                permintaan pengiriman. Penerimaan di kotak masuk belum
+                dikonfirmasi.
+              </p>
               <Table
-                path="/api/admin/invitations"
-                cols={[
-                  ["title", "Judul"],
-                  ["category_code", "Kategori"],
-                  ["created_at", "Dibuat", "date"],
-                  ["email", "Pemilik"],
-                  ["package_code", "Paket"],
-                  ["entitlement_status", "Hak"],
-                  ["source", "Sumber"],
-                  ["status", "Status"],
-                  ["theme_name", "Tema"],
-                  ["slug", "Alamat"],
-                  ["active_until", "Hingga", "date"],
-                ]}
-              />
-            }
-          />
-          <Route
-            path="pesanan"
-            element={
-              <Table
-                path="/api/admin/orders"
-                cols={[
-                  ["invoice_number", "Invoice"],
-                  ["service", "Layanan"],
-                  ["coupon_code", "Kupon"],
-                  ["email", "Pelanggan"],
-                  ["package_code", "Paket"],
-                  ["promo_applied", "Promo (1 = ya)"],
-                  ["discount_total", "Potongan", "rp"],
-                  ["total", "Total", "rp"],
-                  ["paid_at", "Dibayar", "date"],
-                  ["status", "Status"],
-                  ["created_at", "Dibuat", "date"],
-                ]}
-              />
-            }
-          />
-          <Route path="bantuan" element={<Support admin />} />
-          <Route
-            path="email"
-            element={
-              <>
-                <p className="mb-4 text-sm">
-                  250 email terbaru. Status accepted berarti Brevo menerima
-                  permintaan pengiriman. Penerimaan di kotak masuk belum
-                  dikonfirmasi.
-                </p>
-                <Table
-                  path="/api/admin/emails"
-                  cols={[
-                    ["created_at", "Waktu", "date"],
-                    ["invoice_number", "Tagihan"],
-                    ["kind", "Jenis"],
-                    ["status", "Status"],
-                    ["attempts", "Percobaan"],
-                    ["http_status", "HTTP"],
-                  ]}
-                />
-              </>
-            }
-          />
-          <Route
-            path="audit"
-            element={
-              <Table
-                path="/api/admin/audit"
+                path="/api/admin/emails"
                 cols={[
                   ["created_at", "Waktu", "date"],
-                  ["actor_email", "Aktor"],
-                  ["action", "Aksi"],
-                  ["target", "Target"],
-                  ["detail", "Detail"],
+                  ["invoice_number", "Tagihan"],
+                  ["kind", "Jenis"],
+                  ["status", "Status"],
+                  ["attempts", "Percobaan"],
+                  ["http_status", "HTTP"],
                 ]}
               />
-            }
-          />
-        </Routes>
-      </div>
-    </div>
+            </>
+          }
+        />
+        <Route
+          path="audit"
+          element={
+            <Table
+              path="/api/admin/audit"
+              cols={[
+                ["created_at", "Waktu", "date"],
+                ["actor_email", "Aktor"],
+                ["action", "Aksi"],
+                ["target", "Target"],
+                ["detail", "Detail"],
+              ]}
+            />
+          }
+        />
+      </Routes>
+    </Workspace>
   );
 }
 
@@ -187,11 +148,22 @@ function Overview() {
           konfigurasi pembayaran.
         </p>
       )}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {cards.map(([l, v]) => (
           <div
             key={l as string}
-            className="glass p-5"
+            className={
+              "rounded-2xl border border-ink/10 p-5 " +
+              (l === "Pendapatan terverifikasi"
+                ? "bg-[#f3d8df]"
+                : l === "Pesanan lunas"
+                  ? "bg-[#dce7d5]"
+                  : l === "Sisa kuota promo"
+                    ? "bg-[#f6e6b9]"
+                    : l === "Pelanggan"
+                      ? "bg-[#dbe4f2]"
+                      : "bg-white")
+            }
             data-testid={`admin-stat-${(l as string).toLowerCase().replace(/\s/g, "-")}`}
           >
             <p className="text-xs text-stone">{l}</p>

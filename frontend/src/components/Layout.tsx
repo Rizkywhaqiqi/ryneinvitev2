@@ -16,16 +16,16 @@ export function Logo() {
     <Link
       to="/"
       data-testid="nav-logo"
-      className="flex items-center gap-2.5 text-inherit"
+      className="inline-flex shrink-0 items-center gap-2.5 text-inherit"
     >
-      <span className="grid place-items-center rounded-full border border-mist/50 bg-white/10 w-10 h-10 text-mist font-display text-xl italic">
+      <span className="grid place-items-center rounded-full border border-mist/50 bg-white/10 w-10 h-10 shrink-0 text-mist font-display text-2xl italic">
         R
       </span>
-      <span className="grid gap-1">
-        <strong className="font-display text-2xl leading-none">
+      <span className="grid gap-0.5 whitespace-nowrap">
+        <strong className="font-display text-[22px] sm:text-[25px] leading-none tracking-tight">
           RyneInvite
         </strong>
-        <span className="text-[9px] tracking-[.22em] text-mist uppercase">
+        <span className="text-[8px] tracking-[.20em] text-mist uppercase">
           Digital Atelier
         </span>
       </span>
@@ -40,11 +40,7 @@ export function Nav() {
     setOpen(false);
     window.scrollTo(0, 0);
   }, [pathname]);
-  const menu = [
-    ...links,
-    ...(user ? [["/dashboard/riwayat", "Pesanan Saya"]] : []),
-    ...(user?.role === "superadmin" ? [["/admin", "Admin"]] : []),
-  ];
+  const menu = [...links, ...(user ? [["/dashboard/riwayat", "Pesanan"]] : [])];
   return (
     <header
       className="mast"
@@ -52,14 +48,14 @@ export function Nav() {
         if (e.key === "Escape") setOpen(false);
       }}
     >
-      <div className="wrap flex items-center justify-between gap-2 h-[72px]">
+      <div className="wrap flex items-center justify-between gap-3 h-[74px]">
         <Logo />
         <nav
           id="main-nav"
           aria-label="Menu utama"
           className={
             (open ? "grid " : "hidden ") +
-            "absolute inset-x-0 top-full bg-ember p-4 shadow-xl xl:shadow-none xl:static xl:p-0 xl:flex xl:items-center"
+            "absolute inset-x-0 top-full bg-ember p-4 shadow-xl xl:shadow-none xl:static xl:p-0 xl:flex xl:items-center xl:gap-1"
           }
         >
           {menu.map(([to, label]) => (
@@ -157,7 +153,12 @@ export function Footer() {
 export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const work = /^\/(dashboard|admin|tamu|checkout)(\/|$)/.test(pathname);
-  const { catalogError, refreshConfig } = useApp();
+  const { catalogError, refreshConfig, user } = useApp();
+  const workspace =
+    !!user &&
+    (/^\/dashboard(\/|$)/.test(pathname) ||
+      (user.role === "superadmin" && /^\/admin(\/|$)/.test(pathname)));
+  if (workspace) return <>{children}</>;
   return (
     <>
       <Nav />

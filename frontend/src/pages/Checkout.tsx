@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, rupiah } from "../lib/api";
+import { api, apiUrl, rupiah } from "../lib/api";
 import { useApp } from "../lib/app";
 
 export default function Checkout() {
@@ -16,7 +16,18 @@ export default function Checkout() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [coupon, setCoupon] = useState("");
-  const keySlot = `ri_checkout:${user?.id}:${pkg}:${coupon}:${referral}`;
+  const keySlot = `ri_checkout:v2:${user?.id}:${pkg}:${template}:${coupon}:${referral}`;
+  const [now, setNow] = useState(Date.now());
+  const [showCodes, setShowCodes] = useState(!!referral);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const expires = order?.expires_at
+    ? Math.max(0, Math.floor((order.expires_at - now) / 1000))
+    : 0;
+  const countdown =
+    Math.floor(expires / 60) + ":" + String(expires % 60).padStart(2, "0");
   const lock = useRef(false);
   const tier = config?.packages.find((p) => p.code === pkg);
   const chosen = catalog.find((c) => c.slug === template);
@@ -64,6 +75,8 @@ export default function Checkout() {
         },
       });
       setOrder(o);
+      if (o.id && template)
+        sessionStorage.setItem("ri_order_theme:" + o.id, template);
       refreshConfig().catch(() => {});
     } catch (e: any) {
       setMsg(e.message);
@@ -82,6 +95,7 @@ export default function Checkout() {
         `/api/orders/${order.id}/pay`,
         { method: "POST" },
       );
+      sessionStorage.setItem("ri_return_order", order.id);
       window.location.href = r.payment_url;
     } catch (e: any) {
       setMsg(e.message);
@@ -92,7 +106,17 @@ export default function Checkout() {
   };
   return (
     <div className="mx-auto max-w-3xl px-6 pt-16">
-      <h1 className="display text-5xl sm:text-7xl">Checkout</h1>
+      <Link
+        to={template ? "/template/" + encodeURIComponent(template) : "/katalog"}
+        className="text-sm underline text-ember"
+      >
+        Kembali ke pilihan desain
+      </Link>
+      <h1 className="display mt-4 text-4xl sm:text-6xl">Tinjau pesananmu</h1>
+      <p className="mt-3 text-stone">
+        Pastikan paket, desain, dan total pembayaran sudah sesuai sebelum
+        melanjutkan ke QRIS.
+      </p>
       <div className="glass mt-8 p-5 sm:p-8">
         {quote && (
           <div data-testid="checkout-summary">
@@ -116,18 +140,25 @@ export default function Checkout() {
             </ol>
             <p className="eyebrow">Paket</p>
             <p className="mt-2 font-display text-4xl">{quote.name}</p>
-            {template && (
-              <p className="mt-1 text-sm text-stone">
-                Template pilihan: {chosen?.name || template}
-              </p>
+            {chosen && (
+              <div className="mt-4 flex items-center gap-4 border border-ink/10 rounded-xl p-3">
+                <img
+                  src={apiUrl(chosen.thumbnail_url)}
+                  alt={chosen.name}
+                  className="w-20 h-20 rounded-lg object-cover"
+                />
+                <div>
+                  <p className="text-xs text-stone">Desain dipilih</p>
+                  <p className="font-semibold">{chosen.name}</p>
+                  <p className="text-sm text-stone">{chosen.collection_name}</p>
+                </div>
+              </div>
             )}
             {tier && (
               <p className="text-sm mt-3 text-stone">
                 {tier.active_days ?? 180} hari sejak terbit ·{" "}
-                {tier.guest_limit ?? 1000} tamu ·{" "}
-                {tier.qr_enabled
-                  ? (tier.qr_limit ?? 10000) + " tiket QR"
-                  : "Tanpa tiket QR"}
+                {(tier.guest_limit ?? 1000).toLocaleString("id-ID")} tamu ·{" "}
+                {tier.qr_enabled ? "Tiket QR personal" : "Tanpa tiket QR"}
               </p>
             )}
             <dl className="mt-8 grid gap-3 text-sm">
@@ -144,7 +175,7 @@ export default function Checkout() {
                 <dd>−{rupiah(order ? order.discount : quote.discount)}</dd>
               </div>
               <div className="flex justify-between border-t border-ink/10 pt-3 text-lg font-semibold">
-                <dt>Total</dt>
+                <dt>{order ? "Total pembayaran" : "Estimasi total"}</dt>
                 <dd data-testid="checkout-total">
                   {rupiah(order ? order.total : quote.total)}
                 </dd>
@@ -154,28 +185,51 @@ export default function Checkout() {
         )}
         {!order ? (
           <div className="mt-8 grid gap-4">
-            <label>
-              <span className="label">Kupon (opsional)</span>
-              <input
-                className="field"
-                value={coupon}
-                maxLength={32}
-                onChange={(e) => setCoupon(e.target.value.trim().toUpperCase())}
-              />
-              <small>
-                Kupon dihitung dari harga normal. Periksa total akhir setelah
-                pesanan dibuat dan sebelum membayar.
-              </small>
-            </label>
-            <label>
-              <span className="label">Kode referral (opsional)</span>
-              <input
-                className="field"
-                value={referral}
-                onChange={(e) => setReferral(e.target.value.toUpperCase())}
-                data-testid="checkout-referral-input"
-              />
-            </label>
+            <button
+              type="button"
+              className="text-left text-sm font-semibold text-ember underline"
+              onClick={() => setShowCodes(!showCodes)}
+              aria-expanded={showCodes}
+            >
+              {showCodes
+                ? "Sembunyikan kode promo"
+                : "Punya kupon atau kode referral?"}
+            </button>
+            {showCodes && (
+              <>
+                <label>
+                  <span className="label">Kupon (opsional)</span>
+                  <input
+                    className="field"
+                    value={coupon}
+                    maxLength={32}
+                    onChange={(e) =>
+                      setCoupon(e.target.value.trim().toUpperCase())
+                    }
+                  />
+                  <small>
+                    Kupon dihitung dari harga normal. Periksa total akhir
+                    setelah pesanan dibuat dan sebelum membayar.
+                  </small>
+                </label>
+                <label>
+                  <span className="label">Kode referral (opsional)</span>
+                  <input
+                    className="field"
+                    value={referral}
+                    onChange={(e) => setReferral(e.target.value.toUpperCase())}
+                    data-testid="checkout-referral-input"
+                  />
+                </label>
+              </>
+            )}
+            <div className="rounded-xl border border-ink/10 p-4 text-sm">
+              <p className="font-semibold">Metode pembayaran · QRIS</p>
+              <p className="mt-1 text-stone">
+                Bayar melalui aplikasi bank atau dompet digital yang mendukung
+                QRIS di halaman DOKU.
+              </p>
+            </div>
             <button
               className="btn-primary"
               disabled={
@@ -184,7 +238,7 @@ export default function Checkout() {
               onClick={create}
               data-testid="checkout-create-order"
             >
-              {busy ? "Membuat pesanan…" : "Buat atau lanjutkan pesanan"}
+              {busy ? "Membuat pesanan…" : "Konfirmasi pesanan"}
             </button>
             {config && unavailable && (
               <p role="alert">
@@ -213,6 +267,13 @@ export default function Checkout() {
           </div>
         ) : (
           <div className="mt-8 grid gap-4" data-testid="checkout-order-created">
+            <p className="text-sm font-medium text-ember">
+              {order.status === "paid"
+                ? "Pembayaran terverifikasi"
+                : order.expires_at > now && order.status === "pending"
+                  ? "Pesanan siap dibayar"
+                  : "Periksa status pesanan"}
+            </p>
             <p className="text-sm">
               Nomor invoice:{" "}
               <b data-testid="checkout-invoice">{order.invoice_number}</b> ·
@@ -222,25 +283,38 @@ export default function Checkout() {
                   ? "Lunas"
                   : order.status === "cancelled"
                     ? "Dibatalkan"
-                    : order.status === "expired" ||
-                        order.expires_at <= Date.now()
+                    : order.status === "expired" || order.expires_at <= now
                       ? "Kedaluwarsa / perlu verifikasi"
                       : "Menunggu pembayaran"}
               </b>
             </p>
             {(!order.status || order.status === "pending") &&
-              order.expires_at > Date.now() && (
-                <button
-                  className="btn-ember"
-                  disabled={busy}
-                  onClick={pay}
-                  data-testid="checkout-pay-btn"
-                >
-                  {busy ? "Menghubungkan ke DOKU…" : "Bayar dengan DOKU"}
-                </button>
+              order.expires_at > now && (
+                <>
+                  <div className="flex items-center justify-between rounded-xl bg-mist/40 p-4 text-sm">
+                    <span>Batas pembayaran</span>
+                    <strong aria-label="Sisa waktu pembayaran">
+                      {countdown}
+                    </strong>
+                  </div>
+                  <button
+                    className="btn-ember"
+                    disabled={busy}
+                    onClick={pay}
+                    data-testid="checkout-pay-btn"
+                  >
+                    {busy
+                      ? "Menghubungkan ke DOKU…"
+                      : "Bayar " + rupiah(order.total) + " dengan QRIS"}
+                  </button>
+                  <p className="text-xs text-stone">
+                    Setelah membayar, kembali ke RyneInvite. Status diverifikasi
+                    melalui DOKU, bukan dari bukti transfer manual.
+                  </p>
+                </>
               )}
             {(!order.status || order.status === "pending") &&
-              order.expires_at > Date.now() && (
+              order.expires_at > now && (
                 <>
                   <p className="text-sm text-stone">
                     Sambil menunggu pembayaran, Anda dapat menyusun teks draf.
@@ -256,7 +330,15 @@ export default function Checkout() {
                   </Link>
                 </>
               )}
-            <Link to="/dashboard/riwayat" className="btn-ghost">
+            {order.status === "paid" && (
+              <Link to="/dashboard" className="btn-primary">
+                Buka undangan saya
+              </Link>
+            )}
+            <Link
+              to={"/dashboard/riwayat?order=" + encodeURIComponent(order.id)}
+              className="btn-ghost"
+            >
               Lihat status pembelian
             </Link>
             {["paid", "cancelled", "expired"].includes(order.status) && (
