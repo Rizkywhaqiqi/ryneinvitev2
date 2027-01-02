@@ -18,17 +18,14 @@ export function Logo() {
       data-testid="nav-logo"
       className="inline-flex shrink-0 items-center gap-2.5 text-inherit"
     >
-      <span className="grid place-items-center rounded-full border border-mist/50 bg-white/10 w-10 h-10 shrink-0 text-mist font-display text-2xl italic">
-        R
-      </span>
-      <span className="grid gap-0.5 whitespace-nowrap">
-        <strong className="font-display text-[22px] sm:text-[25px] leading-none tracking-tight">
-          RyneInvite
-        </strong>
-        <span className="text-[8px] tracking-[.20em] text-mist uppercase">
-          Digital Atelier
-        </span>
-      </span>
+      <img
+        src="/brand/ryne-logo.webp"
+        alt="RyneInvite — Digital Invitation Platform"
+        width={458}
+        height={112}
+        className="block w-[164px] sm:w-[190px] h-auto rounded-lg shadow-sm"
+        fetchPriority="high"
+      />
     </Link>
   );
 }
