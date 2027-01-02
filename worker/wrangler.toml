@@ -10,7 +10,7 @@ watch_dir = ["src"]
 directory = "../frontend/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/u/*"]
+run_worker_first = ["/api/*", "/u/*", "/", "/katalog*", "/harga*", "/template/*", "/tentang*", "/faq*", "/kontak*", "/syarat*", "/privasi*", "/referral*", "/robots.txt", "/sitemap.xml"]
 
 [vars]
 # Replace these with the actual deployed HTTPS origin(s); no domain is assumed.

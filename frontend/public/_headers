@@ -3,3 +3,18 @@
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
+
+/dashboard*
+  X-Robots-Tag: noindex, nofollow
+/admin*
+  X-Robots-Tag: noindex, nofollow
+/editor/*
+  X-Robots-Tag: noindex, nofollow
+/tamu/*
+  X-Robots-Tag: noindex, nofollow
+/checkout*
+  X-Robots-Tag: noindex, nofollow
+/masuk*
+  X-Robots-Tag: noindex, nofollow
+/daftar*
+  X-Robots-Tag: noindex, nofollow

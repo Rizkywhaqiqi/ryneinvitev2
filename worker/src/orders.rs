@@ -137,7 +137,7 @@ pub async fn create(mut req: Request, ctx: Ctx) -> Result<Response> {
 
 pub async fn list(req: Request, ctx: Ctx) -> Result<Response> {
     let u = guard!(require_user(&req, &ctx.env).await);
-    let rows = q_all(&db(&ctx.env)?, "SELECT o.id, o.invoice_number,o.coupon_code,(SELECT service FROM service_sales WHERE order_id=o.id) service,(SELECT quantity FROM service_sales WHERE order_id=o.id) quantity, o.status, o.subtotal, o.discount_total, o.total, o.expires_at, o.paid_at, o.created_at, i.package_code, i.promo_applied, p.status AS payment_status, CASE WHEN COALESCE(p.payment_url,'')<>'' THEN 1 ELSE 0 END AS payment_link_ready FROM orders o JOIN order_items i ON i.order_id = o.id LEFT JOIN payments p ON p.order_id=o.id AND p.provider='doku' WHERE o.user_id = ? ORDER BY o.created_at DESC LIMIT 100", &[s(&u.id)]).await?;
+    let rows = q_all(&db(&ctx.env)?, "SELECT o.id, o.invoice_number,o.coupon_code,(SELECT service FROM service_sales WHERE order_id=o.id) service,(SELECT quantity FROM service_sales WHERE order_id=o.id) quantity, o.status, o.subtotal, o.discount_total, o.total, o.expires_at, o.paid_at, o.created_at, i.package_code, i.promo_applied, e.id AS entitlement_id, inv.id AS invitation_id, p.status AS payment_status, CASE WHEN COALESCE(p.payment_url,'')<>'' THEN 1 ELSE 0 END AS payment_link_ready FROM orders o JOIN order_items i ON i.order_id = o.id LEFT JOIN invitation_entitlements e ON e.order_item_id=i.id LEFT JOIN invitations inv ON inv.id=e.invitation_id AND inv.owner_id=o.user_id AND inv.deleted_at IS NULL LEFT JOIN payments p ON p.order_id=o.id AND p.provider='doku' WHERE o.user_id = ? ORDER BY o.created_at DESC LIMIT 100", &[s(&u.id)]).await?;
     ok(json!({ "items": rows }))
 }
 

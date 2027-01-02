@@ -15,7 +15,8 @@ export function PromoBar({ promo }: { promo?: Promo }) {
       className="text-center text-sm text-stone mt-5"
       data-testid="promo-remaining"
     >
-      {promo.name} · Tersisa {promo.remaining} dari {promo.quota} undangan.
+      Penawaran peluncuran · Tersisa {promo.remaining.toLocaleString("id-ID")}{" "}
+      dari {promo.quota.toLocaleString("id-ID")} undangan.
     </p>
   ) : null;
 }
@@ -31,14 +32,46 @@ export function PackageCards({
       <div className="grid gap-5 md:grid-cols-3">
         {packages.map((p) => {
           const highlight = p.code === "alive";
-          const features = p.features_json.filter(
-            (t) => !/QR Guest Pass|Unggah musik sendiri/i.test(t),
-          );
+          const positioning: Record<
+            string,
+            { tagline: string; description: string; access: string }
+          > = {
+            essential: {
+              tagline: "Simply Beautiful.",
+              description:
+                "Undangan digital yang sederhana, elegan, dan penuh karakter.",
+              access: "Koleksi desain Essential",
+            },
+            alive: {
+              tagline: "Bring Your Moments to Life.",
+              description:
+                "Undangan ekspresif dengan desain premium dan pengelolaan tamu yang praktis.",
+              access: "Semua fitur Essential + koleksi Alive",
+            },
+            story: {
+              tagline: "Every Moment Tells a Story.",
+              description:
+                "Ceritakan momen istimewamu melalui desain eksklusif dan lebih personal.",
+              access: "Semua fitur Alive + koleksi Story",
+            },
+          };
+          const copy = positioning[p.code];
+          const features = [
+            copy?.access || p.description,
+            "Personalisasi undangan",
+            "Tautan tamu personal",
+            "RSVP, ucapan dan doa",
+            "Dasbor pengelolaan undangan",
+          ];
           if (p.qr_enabled)
             features.push(
-              "Check-in QR" + (" · " + (p.qr_limit ?? 10000) + " tiket"),
+              "Tiket QR personal & check-in",
+              "Akses petugas penerima tamu",
+              "Pemantauan kehadiran",
             );
-          if (p.music_upload) features.push("Unggah musik sendiri");
+          if (p.music_upload) features.push("Unggah musik pilihan sendiri");
+          if (p.storage_mb)
+            features.push(p.storage_mb + " MB penyimpanan media");
           if (p.active_days)
             features.push("Masa aktif " + p.active_days + " hari");
           return (
@@ -51,7 +84,17 @@ export function PackageCards({
               }
             >
               <h3 className="font-display text-3xl font-semibold">{p.name}</h3>
-              <p className="text-sm mt-2">{p.description}</p>
+              <p className="text-sm mt-2 font-medium">
+                {copy?.tagline || p.description}
+              </p>
+              {highlight && (
+                <span className="self-start mt-3 rounded-full bg-mist/20 px-3 py-1 text-xs">
+                  Pilihan serbaguna
+                </span>
+              )}
+              <p className="text-sm mt-3 leading-relaxed min-h-[3.5rem]">
+                {copy?.description}
+              </p>
               <p
                 className="mt-6 font-display text-[clamp(1.6rem,3vw,2.4rem)] font-semibold"
                 data-testid={"package-price-" + p.code}
@@ -89,8 +132,8 @@ export function PackageCards({
                 data-testid={"package-select-" + p.code}
               >
                 {p.design_count === 0
-                  ? "Belum tersedia · Lihat koleksi lain"
-                  : "Pilih template"}
+                  ? "Koleksi segera hadir · Lihat katalog"
+                  : "Jelajahi " + p.name}
               </Link>
             </article>
           );

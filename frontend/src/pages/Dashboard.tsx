@@ -1,7 +1,8 @@
+import Workspace from "../components/Workspace";
 import { Assignments } from "../components/GuestTools";
 import { Wallet, Extra, useOffers } from "../components/Operations";
 import Support from "../components/Support";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Link,
   NavLink,
@@ -20,15 +21,6 @@ import {
 } from "../lib/api";
 import { useApp } from "../lib/app";
 
-const tabs = [
-  ["", "Undangan Saya"],
-  ["buat", "Buat Undangan"],
-  ["petugas", "Petugas"],
-  ["referral", "Referral"],
-  ["riwayat", "Riwayat Pembelian"],
-  ["akun", "Pengaturan Akun"],
-  ["bantuan", "Bantuan"],
-];
 const STATUS: Record<string, string> = {
   draft: "Draf",
   published: "Terbit",
@@ -42,86 +34,26 @@ const STATUS: Record<string, string> = {
 };
 
 export default function Dashboard() {
-  const { user, logout } = useApp();
-  const nav = useNavigate();
-  const [logoutError, setLogoutError] = useState("");
-  const [loggingOut, setLoggingOut] = useState(false);
   return (
-    <div className="mx-auto max-w-6xl px-6 pt-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow">Dasbor</p>
-          <h1 className="display mt-2 break-words text-4xl sm:text-6xl">
-            Halo, {user?.name}
-          </h1>
-        </div>
-        <button
-          className="btn-ghost"
-          disabled={loggingOut}
-          onClick={async () => {
-            setLoggingOut(true);
-            setLogoutError("");
-            try {
-              await logout();
-              nav("/");
-            } catch (e: any) {
-              setLogoutError(e.message);
-            } finally {
-              setLoggingOut(false);
-            }
-          }}
-          data-testid="logout-btn"
-        >
-          Keluar
-        </button>
-      </div>
-      {logoutError && (
-        <p role="alert" className="mt-3 text-sm text-ember">
-          {logoutError}
-        </p>
-      )}
-      <nav
-        aria-label="Navigasi dasbor"
-        className="mt-8 flex flex-wrap gap-2 pb-2"
-      >
-        {tabs.map(([to, l]) => (
-          <NavLink
-            ref={(el) => {
-              if (el?.getAttribute("aria-current"))
-                el.scrollIntoView({ inline: "nearest", block: "nearest" });
-            }}
-            key={to}
-            end
-            to={`/dashboard${to ? "/" + to : ""}`}
-            data-testid={`dash-tab-${to || "undangan"}`}
-            className={({ isActive }) =>
-              `chip whitespace-nowrap ${isActive ? "chip-on" : "bg-white/50 hover:bg-white"}`
-            }
-          >
-            {l}
-          </NavLink>
-        ))}
-      </nav>
-      <div className="mt-8">
-        <Routes>
-          <Route index element={<MyInvitations />} />
-          <Route path="petugas" element={<Assignments />} />
-          <Route path="buat" element={<Create />} />
-          <Route
-            path="referral"
-            element={
-              <>
-                <Referral />
-                <Wallet />
-              </>
-            }
-          />
-          <Route path="riwayat" element={<Orders />} />
-          <Route path="akun" element={<Account />} />
-          <Route path="bantuan" element={<Support />} />
-        </Routes>
-      </div>
-    </div>
+    <Workspace>
+      <Routes>
+        <Route index element={<MyInvitations />} />
+        <Route path="petugas" element={<Assignments />} />
+        <Route path="buat" element={<Create />} />
+        <Route
+          path="referral"
+          element={
+            <>
+              <Referral />
+              <Wallet />
+            </>
+          }
+        />
+        <Route path="riwayat" element={<Orders />} />
+        <Route path="akun" element={<Account />} />
+        <Route path="bantuan" element={<Support />} />
+      </Routes>
+    </Workspace>
   );
 }
 
@@ -585,6 +517,18 @@ function Referral() {
 }
 
 function Orders() {
+  const [sp] = useSearchParams();
+  const focusId =
+    sp.get("order") || sessionStorage.getItem("ri_return_order") || "";
+  const returned =
+    sp.get("returned") === "1" ||
+    (!!focusId && sessionStorage.getItem("ri_return_order") === focusId);
+  const didCheck = useRef("");
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
   const [items, setItems] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -607,6 +551,7 @@ function Orders() {
       const r = await api<{ payment_url: string }>(`/api/orders/${id}/pay`, {
         method: "POST",
       });
+      sessionStorage.setItem("ri_return_order", id);
       location.assign(r.payment_url);
     } catch (e: any) {
       setError(e.message);
@@ -636,6 +581,38 @@ function Orders() {
       setBusy("");
     }
   };
+  const focused = items?.find((o) => o.id === focusId);
+  useEffect(() => {
+    if (
+      !returned ||
+      !focused ||
+      focused.status !== "pending" ||
+      !focused.payment_status ||
+      didCheck.current === focusId
+    )
+      return;
+    didCheck.current = focusId;
+    // Only reconcile a returned, authenticated order. Backend validates provider signature.
+    check(focusId);
+  }, [returned, focused?.id, focused?.status, focused?.payment_status]);
+  useEffect(() => {
+    if (!returned || focused?.status !== "pending" || !focused.payment_status)
+      return;
+    let ticks = 0;
+    const t = setInterval(() => {
+      if (++ticks <= 12) load();
+      else clearInterval(t);
+    }, 5000);
+    return () => clearInterval(t);
+  }, [returned, focused?.id, focused?.status, focused?.payment_status]);
+  useEffect(() => {
+    if (
+      focused &&
+      focused.status !== "pending" &&
+      sessionStorage.getItem("ri_return_order") === focusId
+    )
+      sessionStorage.removeItem("ri_return_order");
+  }, [focused?.status, focusId]);
   const cancel = async (id: string) => {
     if (
       !window.confirm(
@@ -658,6 +635,36 @@ function Orders() {
   };
   return (
     <div className="glass p-3 sm:p-5">
+      {focused && (
+        <div
+          className="m-3 rounded-2xl border border-ember/20 bg-mist/40 p-5"
+          role="status"
+        >
+          <h2 className="font-display text-2xl text-ember">
+            {focused.status === "paid"
+              ? "Pembayaran berhasil"
+              : focused.status === "pending"
+                ? "Pembayaran belum terverifikasi"
+                : STATUS[focused.status] || focused.status}
+          </h2>
+          <p className="mt-2 text-sm">
+            {focused.invoice_number} · {rupiah(focused.total)}
+          </p>
+          <p className="mt-2 text-sm text-stone">
+            {focused.status === "paid"
+              ? "Pembayaran telah dikonfirmasi. Kamu dapat melanjutkan membuat atau mengedit undangan."
+              : focused.status === "pending"
+                ? "Jika sudah membayar, tunggu konfirmasi atau periksa status pembayaran. Jangan bayar ulang sebelum status jelas."
+                : "Lihat rincian pesanan dan opsi yang tersedia di bawah."}
+          </p>
+        </div>
+      )}
+      {items && focusId && !focused && (
+        <p className="p-3 text-sm text-stone">
+          Pesanan tidak ditemukan di akun ini. Periksa akun yang digunakan saat
+          checkout.
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3">
         <span className="text-sm text-stone">
           Paket aktif setelah pembayaran terverifikasi.
@@ -684,9 +691,14 @@ function Orders() {
         </p>
       )}
       <div className="grid gap-3" data-testid="orders-table">
-        {items?.map((o) => {
+        {(items
+          ? [...items].sort(
+              (a, b) => Number(b.id === focusId) - Number(a.id === focusId),
+            )
+          : []
+        ).map((o) => {
           const pending = o.status === "pending";
-          const timedOut = o.expires_at <= Date.now();
+          const timedOut = o.expires_at <= now;
           const hasPayment = !!o.payment_status;
           const linkReady = Number(o.payment_link_ready) === 1;
           const canPay =
@@ -755,8 +767,32 @@ function Orders() {
                   </button>
                 )}
                 {o.status === "paid" && (
-                  <Link className="btn-primary" to="/dashboard">
-                    Undangan saya
+                  <Link
+                    className="btn-primary"
+                    to={
+                      o.service
+                        ? "/dashboard"
+                        : o.invitation_id
+                          ? "/editor/" + encodeURIComponent(o.invitation_id)
+                          : o.entitlement_id
+                            ? "/dashboard/buat?entitlement=" +
+                              encodeURIComponent(o.entitlement_id) +
+                              (sessionStorage.getItem("ri_order_theme:" + o.id)
+                                ? "&template=" +
+                                  encodeURIComponent(
+                                    sessionStorage.getItem(
+                                      "ri_order_theme:" + o.id,
+                                    )!,
+                                  )
+                                : "")
+                            : "/dashboard"
+                    }
+                  >
+                    {o.service
+                      ? "Undangan saya"
+                      : o.invitation_id
+                        ? "Edit undangan"
+                        : "Buat undangan"}
                   </Link>
                 )}
                 {needsCheck && (
@@ -765,7 +801,7 @@ function Orders() {
                     disabled={!!busy}
                     onClick={() => check(o.id)}
                   >
-                    Cek status DOKU
+                    Periksa status pembayaran
                   </button>
                 )}
                 {(o.status === "expired" ||

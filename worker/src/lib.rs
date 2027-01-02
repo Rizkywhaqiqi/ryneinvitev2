@@ -13,6 +13,7 @@ mod oauth;
 mod runtime;
 mod support;
 mod share;
+mod seo;
 mod util;
 
 use worker::*;
@@ -24,6 +25,7 @@ fn security_headers(mut resp: Response, path: &str) -> Result<Response> {
         if h.get("content-security-policy")?.is_none() { h.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'")?; }
     }
     h.set("x-content-type-options", "nosniff")?;
+    if path.starts_with("/api/") { h.set("x-robots-tag", "noindex")?; }
     if h.get("referrer-policy")?.is_none() { h.set("referrer-policy", "no-referrer")?; }
     if h.get("cache-control")?.is_none() { h.set("cache-control", "no-store")?; }
     Ok(resp)
@@ -38,6 +40,9 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             && slug.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
             return share::page(&env, slug, req.method() == Method::Head).await;
         }
+    }
+    if matches!(req.method(), Method::Get | Method::Head) && seo::handles(&path) {
+        return seo::serve(&env,req).await;
     }
     if !path.starts_with("/api/") {
         return env.assets("ASSETS")?.fetch_request(req).await;
