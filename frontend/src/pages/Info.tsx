@@ -1,4 +1,12 @@
 import { Link, useParams } from "react-router-dom";
+import {
+  ArrowUpRight,
+  CreditCard,
+  FileText,
+  HelpCircle,
+  Hourglass,
+  ShieldCheck,
+} from "lucide-react";
 
 export const FAQS: [string, string][] = [
   [
@@ -63,20 +71,32 @@ const PAGES: Record<string, { title: string; body: [string, string][] }> = {
     title: "Syarat Layanan",
     body: [
       [
-        "Lisensi penggunaan",
-        "Pembelian memberikan hak penggunaan hosted untuk satu undangan. Pembeli tidak memperoleh hak distribusi ulang, unduhan kode sumber, atau arsip master template.",
+        "Ruang lingkup layanan",
+        "RyneInvite menyediakan undangan digital yang dapat dipersonalisasi, dipublikasikan, dan dibagikan kepada tamu. Setiap pembelian berlaku untuk satu undangan dengan fitur dan koleksi desain sesuai paket yang dipilih.",
       ],
       [
-        "Konten pelanggan",
-        "Pelanggan bertanggung jawab atas foto, teks, dan musik yang diunggah serta memastikan memiliki hak untuk menggunakannya.",
+        "Hak penggunaan desain",
+        "Pembelian memberikan hak penggunaan desain melalui platform RyneInvite. Desain dapat dipersonalisasi untuk undangan Anda. Pembelian tidak mencakup pengalihan hak cipta, distribusi ulang desain, file master template, maupun kode sumber.",
       ],
       [
-        "Masa aktif",
-        "Undangan aktif sesuai masa aktif paket yang ditetapkan pada saat pembelian.",
+        "Pemesanan dan pembayaran",
+        "Harga, paket, diskon yang berlaku, serta total transaksi ditampilkan sebelum pembayaran. Pembayaran diproses melalui DOKU menggunakan QRIS. Hak publikasi dan fitur berbayar tersedia setelah pembayaran terverifikasi. Status transaksi dan rincian tagihan dapat dilihat melalui Riwayat Pembelian.",
       ],
       [
-        "Catatan",
-        "Dokumen ini adalah draf awal dan perlu ditinjau oleh penasihat hukum sebelum peluncuran.",
+        "Masa aktif dan publikasi",
+        "Masa aktif mengikuti paket yang tercatat pada saat pembelian dan dihitung sejak undangan pertama kali diterbitkan. Undangan dapat diedit atau disembunyikan selama layanan masih aktif. Menyembunyikan undangan tidak menghentikan masa aktif. Setelah masa aktif berakhir, tautan publik tidak lagi dapat diakses.",
+      ],
+      [
+        "Konten dan data tamu",
+        "Pastikan foto, teks, musik, dan materi lain yang Anda unggah digunakan dengan izin yang sesuai. Jaga kerahasiaan tautan personal tamu dan data yang dikelola melalui dasbor. Informasi mengenai pengelolaan data dapat dibaca pada Kebijakan Privasi.",
+      ],
+      [
+        "Pengelolaan undangan dan akun",
+        "Gunakan dasbor untuk memperbarui informasi acara, mengelola konfirmasi kehadiran, dan membagikan tautan undangan. Fitur check-in QR tersedia sesuai paket yang mendukungnya. Jika ingin menonaktifkan undangan sementara, gunakan opsi sembunyikan publikasi. Penghapusan permanen undangan tidak mengembalikan hak pembelian.",
+      ],
+      [
+        "Bantuan transaksi dan layanan",
+        "Jika pembayaran belum terverifikasi, periksa status melalui Riwayat Pembelian sebelum melakukan pembayaran kembali. Untuk pembayaran ganda, transaksi bermasalah, atau layanan yang tidak sesuai pesanan, hubungi pusat bantuan RyneInvite dan sertakan nomor invoice agar tim dapat meninjau kendala Anda.",
       ],
     ],
   },
@@ -116,9 +136,189 @@ const PAGES: Record<string, { title: string; body: [string, string][] }> = {
   },
 };
 
+const legalFacts = [
+  {
+    icon: FileText,
+    title: "Satu undangan",
+    text: "Satu pembelian untuk satu undangan digital.",
+  },
+  {
+    icon: CreditCard,
+    title: "Pembayaran sekali",
+    text: "Total pembayaran ditampilkan sebelum transaksi.",
+  },
+  {
+    icon: Hourglass,
+    title: "Masa aktif paket",
+    text: "Dihitung sejak undangan pertama kali diterbitkan.",
+  },
+];
+
+function LegalPage({
+  kind,
+  data,
+}: {
+  kind: "syarat" | "privasi";
+  data: { title: string; body: [string, string][] };
+}) {
+  const isTerms = kind === "syarat";
+  const sections = data.body.filter(([title]) => title !== "Catatan");
+  const idFor = (i: number) => `${kind}-${i + 1}`;
+  const toc = (
+    <ol className="grid gap-1">
+      {sections.map(([title], i) => (
+        <li key={title}>
+          <a
+            href={"#" + idFor(i)}
+            className="block rounded-lg px-3 py-2 text-sm leading-relaxed text-stone hover:bg-mist/40 hover:text-ember"
+          >
+            {title}
+          </a>
+        </li>
+      ))}
+    </ol>
+  );
+  return (
+    <div className="mx-auto max-w-6xl px-5 sm:px-8 pt-9 sm:pt-14 pb-8">
+      <nav
+        aria-label="Lokasi halaman"
+        className="flex items-center gap-2 text-xs sm:text-sm text-stone"
+      >
+        <Link to="/" className="hover:text-ember">
+          Beranda
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span className="font-medium text-ember">{data.title}</span>
+      </nav>
+      <header className="mt-5 sm:mt-7 rounded-3xl border border-mist bg-white p-6 sm:p-10">
+        <div className="flex items-start gap-4">
+          <div className="shrink-0 grid place-items-center h-11 w-11 sm:h-14 sm:w-14 rounded-2xl bg-mist/60 text-ember">
+            {isTerms ? (
+              <FileText size={25} aria-hidden="true" />
+            ) : (
+              <ShieldCheck size={25} aria-hidden="true" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <h1
+              className="font-display text-3xl sm:text-5xl text-ember font-semibold leading-tight tracking-tight"
+              data-testid="info-title"
+            >
+              {data.title}
+            </h1>
+            <p className="mt-3 text-sm sm:text-base leading-relaxed text-stone max-w-xl">
+              {isTerms
+                ? "Kenali cara penggunaan RyneInvite, mulai dari memilih desain hingga publikasi dan pengelolaan undangan digital Anda."
+                : "Kenali jenis data yang digunakan untuk menjalankan undangan dan fitur pengelolaan tamu di RyneInvite."}
+            </p>
+          </div>
+        </div>
+        {isTerms && (
+          <div className="mt-5 grid grid-cols-3 gap-1.5 sm:mt-6 sm:gap-3">
+            {legalFacts.map(({ icon: Icon, title, text }) => (
+              <div
+                key={title}
+                className="flex flex-col items-center gap-2 rounded-xl bg-porcelain px-2 py-3 text-center sm:flex-row sm:items-start sm:gap-3 sm:p-4 sm:text-left"
+              >
+                <Icon
+                  className="mt-0.5 text-ember shrink-0"
+                  size={19}
+                  aria-hidden="true"
+                />
+                <div>
+                  <h2 className="text-[11px] sm:text-sm font-semibold leading-snug">
+                    {title}
+                  </h2>
+                  <p className="hidden sm:block mt-1 text-xs leading-relaxed text-stone">
+                    {text}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </header>
+      <div className="mt-6 grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
+        <aside className="hidden lg:block lg:sticky lg:top-24 rounded-2xl border border-mist bg-white p-4">
+          <h2 className="px-3 pt-2 pb-3 font-semibold text-sm text-ember">
+            Daftar isi
+          </h2>
+          {toc}
+          <div className="mt-4 border-t border-ink/10 pt-3 px-3">
+            <Link
+              className="text-sm text-ember inline-flex gap-2 items-center"
+              to={isTerms ? "/privasi" : "/syarat"}
+            >
+              {isTerms ? "Kebijakan Privasi" : "Syarat Layanan"}
+              <ArrowUpRight size={14} />
+            </Link>
+          </div>
+        </aside>
+        <details className="lg:hidden rounded-2xl border border-mist bg-white p-4">
+          <summary className="text-sm font-semibold text-ember">
+            Daftar isi
+          </summary>
+          <div className="mt-3">{toc}</div>
+        </details>
+        <article className="rounded-2xl border border-mist bg-white px-5 sm:px-9">
+          {sections.map(([title, content], i) => (
+            <section
+              key={title}
+              id={idFor(i)}
+              className="scroll-mt-28 py-6 sm:py-8 border-b last:border-b-0 border-ink/10"
+            >
+              <h2 className="text-lg sm:text-xl font-semibold leading-snug text-ink">
+                {title}
+              </h2>
+              <p className="mt-3 text-[15px] sm:text-base leading-[1.8] text-stone">
+                {content}
+              </p>
+              {isTerms && title === "Konten dan data tamu" && (
+                <Link
+                  className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-ember hover:underline"
+                  to="/privasi"
+                >
+                  Baca Kebijakan Privasi
+                  <ArrowUpRight size={14} />
+                </Link>
+              )}
+            </section>
+          ))}
+        </article>
+      </div>
+      <section className="mt-6 rounded-2xl border border-mist bg-porcelain p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
+        <div className="flex items-start gap-3">
+          <HelpCircle
+            size={24}
+            className="text-ember shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <div>
+            <h2 className="font-semibold text-base">Butuh bantuan?</h2>
+            <p className="mt-1 text-sm text-stone leading-relaxed">
+              Hubungi tim RyneInvite melalui pusat bantuan untuk pertanyaan
+              mengenai layanan dan transaksi.
+            </p>
+          </div>
+        </div>
+        <Link className="btn-primary shrink-0" to="/kontak">
+          Pusat bantuan <ArrowUpRight size={16} />
+        </Link>
+      </section>
+      <p className="mt-5 text-xs text-stone leading-relaxed">
+        Informasi ketentuan ini masih dalam proses peninjauan. Hubungi
+        RyneInvite apabila Anda membutuhkan klarifikasi.
+      </p>
+    </div>
+  );
+}
+
 export default function Info({ page }: { page?: string }) {
   const params = useParams();
-  const p = PAGES[page || params.page || "faq"];
+  const key = page || params.page || "faq";
+  const p = PAGES[key] || PAGES.faq;
+  if (key === "syarat" || key === "privasi")
+    return <LegalPage kind={key} data={p} />;
   return (
     <div className="mx-auto max-w-3xl px-6 pt-16">
       <h1 className="display text-5xl sm:text-7xl" data-testid="info-title">
